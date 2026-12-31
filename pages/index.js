@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import Head from 'next/head';
 
 const TEAM_COLORS = {
@@ -35,6 +35,53 @@ const TEAM_COLORS = {
   WSH: { primary: '#C8102E', secondary: '#041E42' },
   WPG: { primary: '#041E42', secondary: '#004C97' },
 };
+
+function TeamCrest({ abbrev, size = 34 }) {
+  const colors = TEAM_COLORS[abbrev] || { primary: '#1e293b', secondary: '#38bdf8' };
+  return (
+    <div
+      style={{
+        width: size,
+        height: size,
+        borderRadius: Math.round(size * 0.28),
+        background: colors.primary,
+        border: '1px solid rgba(255,255,255,0.16)',
+        position: 'relative',
+        overflow: 'hidden',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        flexShrink: 0,
+      }}
+    >
+      <div
+        style={{
+          position: 'absolute',
+          right: -6,
+          bottom: -6,
+          width: '60%',
+          height: '60%',
+          background: colors.secondary,
+          transform: 'rotate(-35deg)',
+          opacity: 0.9,
+        }}
+      />
+      <span
+        style={{
+          position: 'relative',
+          zIndex: 1,
+          color: '#ffffff',
+          fontWeight: 900,
+          fontSize: Math.round(size * 0.31),
+          letterSpacing: '-0.02em',
+          textShadow: '0 1px 2px rgba(0,0,0,0.65)',
+        }}
+      >
+        {abbrev}
+      </span>
+    </div>
+  );
+}
 
 function JerseyBadge({ number, team, prob }) {
   const colors = TEAM_COLORS[team] || { primary: '#1e293b', secondary: '#94a3b8' };
@@ -138,14 +185,15 @@ export default function Home() {
   const [selectedGameId, setSelectedGameId] = useState(null);
   const [teamFilter, setTeamFilter] = useState('ALL');
 
-  const [mainTab, setMainTab] = useState('matchs'); // matchs | top | toi | favs
-  const [statType, setStatType] = useState('points'); // points | goals | assists | shots
-  const [threshold, setThreshold] = useState(1); // 1 | 2 | 3 | 4
-  const [posFilter, setPosFilter] = useState('ALL'); // ALL | F | D
-  const [modelMode, setModelMode] = useState('combined'); // combined | season | form
-  const [sortBy, setSortBy] = useState('prob'); // prob | form10 | toi
+  const [mainTab, setMainTab] = useState('matchs');
+  const [statType, setStatType] = useState('points');
+  const [threshold, setThreshold] = useState(1);
+  const [posFilter, setPosFilter] = useState('ALL');
+  const [modelMode, setModelMode] = useState('combined');
+  const [sortBy, setSortBy] = useState('prob');
 
   const [favorites, setFavorites] = useState([]);
+  const carouselRef = useRef(null);
 
   useEffect(() => {
     try {
@@ -194,12 +242,52 @@ export default function Home() {
     return data.games.find((g) => g.id === selectedGameId) || data.games[0];
   }, [data, selectedGameId]);
 
+  const selectGameByOffset = (dir) => {
+    if (!data?.games?.length || !activeGame) return;
+    const idx = data.games.findIndex((g) => g.id === activeGame.id);
+    const nextIdx = (idx + dir + data.games.length) % data.games.length;
+    const nextGame = data.games[nextIdx];
+    setSelectedGameId(nextGame.id);
+    setTeamFilter('ALL');
+    if (carouselRef.current) {
+      const child = carouselRef.current.children[nextIdx];
+      if (child) {
+        child.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+      }
+    }
+  };
+
+  const formatParisTime = (utcStr) => {
+    if (!utcStr) return 'À venir';
+    try {
+      return new Date(utcStr).toLocaleTimeString('fr-FR', {
+        hour: '2-digit',
+        minute: '2-digit',
+        timeZone: 'Europe/Paris',
+      });
+    } catch {
+      return 'À venir';
+    }
+  };
+
+  const getGameStatusLabel = (g) => {
+    if (!g) return '';
+    if (g.gameState === 'FINAL' || g.gameState === 'OFF') return 'Terminé';
+    if (g.gameState === 'LIVE' || g.gameState === 'CRIT') return 'En direct';
+    return formatParisTime(g.startTimeUTC);
+  };
+
   const statLabels = {
     points: 'points',
     goals: 'buts',
     assists: 'passes',
     shots: 'tirs',
   };
+
+  const finishedCount = useMemo(() => {
+    if (!data?.games) return 0;
+    return data.games.filter((g) => g.gameState === 'FINAL' || g.gameState === 'OFF').length;
+  }, [data]);
 
   const filteredPlayers = useMemo(() => {
     if (!data?.players) return [];
@@ -246,7 +334,47 @@ export default function Home() {
     return list;
   }, [data, mainTab, activeGame, teamFilter, favorites, posFilter, statType, modelMode, threshold, sortBy]);
 
-  // Composition et unités de Power Play pour l'équipe affichée dans l'onglet Matchs
+  const matchHighlights = useMemo(() => {
+    if (!activeGame || !data?.players) return null;
+    const gamePlayers = data.players.filter((p) => p.gameId === activeGame.id);
+    if (!gamePlayers.length) return null;
+
+    const hasActual = gamePlayers.some((p) => p.gameActual !== null);
+    if (hasActual) {
+      const qualifiers = gamePlayers.filter(
+        (p) => (p.gameActual?.[statType] || 0) >= threshold
+      );
+      const best = [...gamePlayers].sort(
+        (a, b) => (b.gameActual?.[statType] || 0) - (a.gameActual?.[statType] || 0)
+      )[0];
+      const bestVal = best?.gameActual?.[statType] || 0;
+      return {
+        countText: `${qualifiers.length} joueurs à ${threshold}+ ${statLabels[statType]}`,
+        bestText: bestVal > 0 ? `Meilleur total : ${best.name} (${bestVal})` : null,
+      };
+    } else {
+      const likely = gamePlayers.filter((p) => {
+        const st = p.stats?.[statType];
+        const pr =
+          modelMode === 'season'
+            ? st?.probsSeason?.[threshold] || 0
+            : modelMode === 'form'
+            ? st?.probsForm?.[threshold] || 0
+            : st?.probs?.[threshold] || 0;
+        return pr >= 50;
+      });
+      const topProj = [...gamePlayers].sort(
+        (a, b) => (b.stats?.[statType]?.proj || 0) - (a.stats?.[statType]?.proj || 0)
+      )[0];
+      return {
+        countText: `${likely.length} joueurs à ≥50% (${threshold}+ ${statLabels[statType]})`,
+        bestText: topProj
+          ? `Meilleure proj. : ${topProj.name} (${topProj.stats?.[statType]?.proj})`
+          : null,
+      };
+    }
+  }, [activeGame, data, statType, threshold, modelMode]);
+
   const teamOverview = useMemo(() => {
     if (mainTab !== 'matchs' || !activeGame || !data?.players) return null;
     const targetTeamAbbrev =
@@ -281,6 +409,9 @@ export default function Home() {
 
   const formatOrdinalFr = (n) => (n === 1 ? '1er/32' : `${n}e/32`);
 
+  const homeColor = TEAM_COLORS[activeGame?.home?.abbrev]?.primary || '#1e293b';
+  const awayColor = TEAM_COLORS[activeGame?.away?.abbrev]?.primary || '#0f172a';
+
   return (
     <div
       style={{
@@ -292,58 +423,19 @@ export default function Home() {
       }}
     >
       <Head>
-        <title>Décisifs NHL — Probabilités & Power Play</title>
+        <title>Décisifs NHL — Matchs, Probabilités & Power Play</title>
         <meta name="viewport" content="width=device-width, initial-scale=1" />
       </Head>
 
       <div style={{ maxWidth: 540, margin: '0 auto', padding: '12px 14px' }}>
-        {/* Barre supérieure */}
         <div
           style={{
             display: 'flex',
             alignItems: 'center',
-            justifyContent: 'space-between',
-            marginBottom: 12,
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span style={{ fontSize: 20 }}>🏒</span>
-            <span style={{ fontWeight: 800, fontSize: 17 }}>Décisifs NHL</span>
-          </div>
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 6,
-              fontSize: 11.5,
-              color: '#4ade80',
-              background: 'rgba(34,197,94,0.1)',
-              border: '1px solid rgba(34,197,94,0.25)',
-              padding: '4px 10px',
-              borderRadius: 999,
-            }}
-          >
-            <span
-              style={{
-                width: 7,
-                height: 7,
-                borderRadius: '50%',
-                background: '#22c55e',
-                display: 'inline-block',
-              }}
-            />
-            API officielle en direct
-          </div>
-        </div>
-
-        {/* Navigation principale */}
-        <div
-          style={{
-            display: 'flex',
             gap: 6,
             overflowX: 'auto',
             paddingBottom: 6,
-            marginBottom: 10,
+            marginBottom: 4,
           }}
         >
           {[
@@ -358,7 +450,7 @@ export default function Home() {
                 key={tab.id}
                 onClick={() => setMainTab(tab.id)}
                 style={{
-                  padding: '8px 14px',
+                  padding: '8px 13px',
                   borderRadius: 10,
                   border: 'none',
                   fontWeight: 700,
@@ -366,7 +458,7 @@ export default function Home() {
                   cursor: 'pointer',
                   whiteSpace: 'nowrap',
                   background: active ? '#1e293b' : 'transparent',
-                  color: active ? '#38bdf8' : '#94a3b8',
+                  color: active ? '#f8fafc' : '#94a3b8',
                   borderBottom: active ? '2px solid #38bdf8' : '2px solid transparent',
                 }}
               >
@@ -376,52 +468,18 @@ export default function Home() {
           })}
         </div>
 
-        {/* Sélecteur de match (si onglet Matchs) */}
-        {mainTab === 'matchs' && data?.games?.length > 0 && (
-          <div
-            style={{
-              display: 'flex',
-              gap: 8,
-              overflowX: 'auto',
-              paddingBottom: 8,
-              marginBottom: 8,
-            }}
-          >
-            {data.games.map((g) => {
-              const isSel = activeGame?.id === g.id;
-              return (
-                <button
-                  key={g.id}
-                  onClick={() => {
-                    setSelectedGameId(g.id);
-                    setTeamFilter('ALL');
-                  }}
-                  style={{
-                    padding: '7px 12px',
-                    borderRadius: 10,
-                    border: isSel ? '1.5px solid #38bdf8' : '1px solid #1e293b',
-                    background: isSel ? '#0f172a' : '#0b1220',
-                    color: isSel ? '#f8fafc' : '#94a3b8',
-                    fontSize: 12.5,
-                    fontWeight: 700,
-                    whiteSpace: 'nowrap',
-                    cursor: 'pointer',
-                  }}
-                >
-                  {g.away.abbrev} @ {g.home.abbrev}
-                </button>
-              );
-            })}
+        {data?.games && (
+          <div style={{ fontSize: 12, color: '#94a3b8', marginBottom: 10, paddingLeft: 2 }}>
+            {data.games.length} matchs • {finishedCount} terminés • heure de Paris
           </div>
         )}
 
-        {/* Onglets de statistique : Décisif / Buteur / Passeur / Tirs cadrés */}
         <div
           style={{
             display: 'grid',
             gridTemplateColumns: 'repeat(4, 1fr)',
             gap: 6,
-            marginBottom: 10,
+            marginBottom: 8,
           }}
         >
           {[
@@ -436,13 +494,13 @@ export default function Home() {
                 key={s.id}
                 onClick={() => setStatType(s.id)}
                 style={{
-                  padding: '8px 4px',
+                  padding: '7px 4px',
                   borderRadius: 10,
                   border: active ? '1px solid #38bdf8' : '1px solid #1e293b',
                   background: active ? 'rgba(56,189,248,0.14)' : '#0f172a',
                   color: active ? '#38bdf8' : '#94a3b8',
                   fontWeight: 700,
-                  fontSize: 12.5,
+                  fontSize: 12,
                   cursor: 'pointer',
                 }}
               >
@@ -452,7 +510,6 @@ export default function Home() {
           })}
         </div>
 
-        {/* Paliers 1+ / 2+ / 3+ / 4+ */}
         <div
           style={{
             display: 'grid',
@@ -462,7 +519,7 @@ export default function Home() {
             padding: 4,
             borderRadius: 12,
             border: '1px solid #1e293b',
-            marginBottom: 10,
+            marginBottom: 8,
           }}
         >
           {[1, 2, 3, 4].map((num) => {
@@ -490,7 +547,6 @@ export default function Home() {
           })}
         </div>
 
-        {/* 3 menus déroulants : Poste | Modèle | Tri */}
         <div
           style={{
             display: 'grid',
@@ -554,71 +610,376 @@ export default function Home() {
           </select>
         </div>
 
-        {/* Filtre Équipes du match (Tous | Domicile | Extérieur) */}
-        {mainTab === 'matchs' && activeGame && (
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(3, 1fr)',
-              gap: 6,
-              marginBottom: 12,
-            }}
-          >
+        {mainTab === 'matchs' && data?.games?.length > 0 && (
+          <div style={{ position: 'relative', marginBottom: 12 }}>
             <button
-              onClick={() => setTeamFilter('ALL')}
+              onClick={() => selectGameByOffset(-1)}
+              aria-label="Match précédent"
               style={{
-                padding: '7px 6px',
-                borderRadius: 9,
-                border: teamFilter === 'ALL' ? '1.5px solid #38bdf8' : '1px solid #1e293b',
-                background: '#0f172a',
-                color: teamFilter === 'ALL' ? '#f8fafc' : '#94a3b8',
-                fontSize: 12,
-                fontWeight: 700,
+                position: 'absolute',
+                left: -4,
+                top: '50%',
+                transform: 'translateY(-50%)',
+                zIndex: 5,
+                width: 32,
+                height: 32,
+                borderRadius: '50%',
+                background: 'rgba(15,23,42,0.92)',
+                border: '1px solid #334155',
+                color: '#f8fafc',
+                fontWeight: 800,
                 cursor: 'pointer',
               }}
             >
-              Tous
+              ‹
             </button>
-            <button
-              onClick={() => setTeamFilter(activeGame.home.abbrev)}
+
+            <div
+              ref={carouselRef}
               style={{
-                padding: '7px 6px',
-                borderRadius: 9,
-                border:
-                  teamFilter === activeGame.home.abbrev
-                    ? '1.5px solid #38bdf8'
-                    : '1px solid #1e293b',
-                background: '#0f172a',
-                color: teamFilter === activeGame.home.abbrev ? '#f8fafc' : '#94a3b8',
-                fontSize: 12,
-                fontWeight: 700,
+                display: 'flex',
+                gap: 8,
+                overflowX: 'auto',
+                padding: '2px 26px',
+                scrollbarWidth: 'none',
+              }}
+            >
+              {data.games.map((g) => {
+                const isSel = activeGame?.id === g.id;
+                const hasScore = g.home.score !== null && g.away.score !== null;
+                return (
+                  <button
+                    key={g.id}
+                    onClick={() => {
+                      setSelectedGameId(g.id);
+                      setTeamFilter('ALL');
+                    }}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 10,
+                      padding: '8px 12px',
+                      borderRadius: 14,
+                      border: isSel ? '1.5px solid #38bdf8' : '1px solid #1e293b',
+                      background: isSel ? '#111c33' : '#0f172a',
+                      color: '#f8fafc',
+                      cursor: 'pointer',
+                      flexShrink: 0,
+                      textAlign: 'left',
+                    }}
+                  >
+                    <TeamCrest abbrev={g.home.abbrev} size={30} />
+                    <div>
+                      <div style={{ fontWeight: 800, fontSize: 13, whiteSpace: 'nowrap' }}>
+                        {hasScore
+                          ? `${g.home.abbrev} ${g.home.score} – ${g.away.score} ${g.away.abbrev}`
+                          : `${g.home.abbrev} vs ${g.away.abbrev}`}
+                      </div>
+                      <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 1 }}>
+                        {getGameStatusLabel(g)}
+                      </div>
+                    </div>
+                    <TeamCrest abbrev={g.away.abbrev} size={30} />
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              onClick={() => selectGameByOffset(1)}
+              aria-label="Match suivant"
+              style={{
+                position: 'absolute',
+                right: -4,
+                top: '50%',
+                transform: 'translateY(-50%)',
+                zIndex: 5,
+                width: 32,
+                height: 32,
+                borderRadius: '50%',
+                background: 'rgba(15,23,42,0.92)',
+                border: '1px solid #334155',
+                color: '#f8fafc',
+                fontWeight: 800,
                 cursor: 'pointer',
               }}
             >
-              {activeGame.home.abbrev} Domicile
-            </button>
-            <button
-              onClick={() => setTeamFilter(activeGame.away.abbrev)}
-              style={{
-                padding: '7px 6px',
-                borderRadius: 9,
-                border:
-                  teamFilter === activeGame.away.abbrev
-                    ? '1.5px solid #38bdf8'
-                    : '1px solid #1e293b',
-                background: '#0f172a',
-                color: teamFilter === activeGame.away.abbrev ? '#f8fafc' : '#94a3b8',
-                fontSize: 12,
-                fontWeight: 700,
-                cursor: 'pointer',
-              }}
-            >
-              {activeGame.away.abbrev} Extérieur
+              ›
             </button>
           </div>
         )}
 
-        {/* Encadré Composition & Power Play de l'équipe */}
+        {mainTab === 'matchs' && activeGame && (
+          <div
+            style={{
+              background: `linear-gradient(90deg, ${homeColor}44 0%, #0f172a 50%, ${awayColor}44 100%)`,
+              border: '1px solid #1e293b',
+              borderRadius: 18,
+              padding: 16,
+              marginBottom: 14,
+            }}
+          >
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: '1fr auto 1fr',
+                alignItems: 'center',
+                gap: 8,
+                textAlign: 'center',
+              }}
+            >
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                <TeamCrest abbrev={activeGame.home.abbrev} size={48} />
+                <div style={{ fontWeight: 800, fontSize: 14, marginTop: 8, lineHeight: 1.2 }}>
+                  {activeGame.home.name}
+                </div>
+                <div style={{ fontSize: 11.5, color: '#94a3b8', marginTop: 2 }}>
+                  Domicile
+                </div>
+              </div>
+
+              <div>
+                <div style={{ fontWeight: 900, fontSize: 28, letterSpacing: '0.03em' }}>
+                  {activeGame.home.score !== null && activeGame.away.score !== null
+                    ? `${activeGame.home.score} – ${activeGame.away.score}`
+                    : formatParisTime(activeGame.startTimeUTC)}
+                </div>
+                <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 2 }}>
+                  {getGameStatusLabel(activeGame)}
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                <TeamCrest abbrev={activeGame.away.abbrev} size={48} />
+                <div style={{ fontWeight: 800, fontSize: 14, marginTop: 8, lineHeight: 1.2 }}>
+                  {activeGame.away.name}
+                </div>
+                <div style={{ fontSize: 11.5, color: '#94a3b8', marginTop: 2 }}>
+                  Extérieur
+                </div>
+              </div>
+            </div>
+
+            {activeGame.odds && (
+              <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid rgba(255,255,255,0.08)' }}>
+                <div
+                  style={{
+                    textAlign: 'center',
+                    fontSize: 11.5,
+                    color: '#94a3b8',
+                    marginBottom: 8,
+                  }}
+                >
+                  Cotes 1N2 • 60 minutes • avant match
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+                  <div
+                    style={{
+                      background: 'rgba(15,23,42,0.75)',
+                      border: '1px solid rgba(255,255,255,0.08)',
+                      borderRadius: 10,
+                      padding: '8px 6px',
+                      textAlign: 'center',
+                    }}
+                  >
+                    <div style={{ fontSize: 11, color: '#94a3b8' }}>
+                      {activeGame.odds.home < activeGame.odds.away ? '★ ' : ''}
+                      {activeGame.home.abbrev}
+                    </div>
+                    <div style={{ fontWeight: 800, fontSize: 15, color: '#f8fafc', marginTop: 2 }}>
+                      {activeGame.odds.home.toFixed(2)}
+                    </div>
+                  </div>
+
+                  <div
+                    style={{
+                      background: 'rgba(15,23,42,0.75)',
+                      border: '1px solid rgba(255,255,255,0.08)',
+                      borderRadius: 10,
+                      padding: '8px 6px',
+                      textAlign: 'center',
+                    }}
+                  >
+                    <div style={{ fontSize: 11, color: '#94a3b8' }}>Nul</div>
+                    <div style={{ fontWeight: 800, fontSize: 15, color: '#f8fafc', marginTop: 2 }}>
+                      {activeGame.odds.draw.toFixed(2)}
+                    </div>
+                  </div>
+
+                  <div
+                    style={{
+                      background: 'rgba(15,23,42,0.75)',
+                      border: '1px solid rgba(255,255,255,0.08)',
+                      borderRadius: 10,
+                      padding: '8px 6px',
+                      textAlign: 'center',
+                    }}
+                  >
+                    <div style={{ fontSize: 11, color: '#94a3b8' }}>
+                      {activeGame.odds.away < activeGame.odds.home ? '★ ' : ''}
+                      {activeGame.away.abbrev}
+                    </div>
+                    <div style={{ fontWeight: 800, fontSize: 15, color: '#f8fafc', marginTop: 2 }}>
+                      {activeGame.odds.away.toFixed(2)}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeGame.home.sog !== null && activeGame.away.sog !== null && (
+              <div style={{ marginTop: 14 }}>
+                <div
+                  style={{
+                    textAlign: 'center',
+                    fontSize: 11.5,
+                    color: '#94a3b8',
+                    marginBottom: 6,
+                  }}
+                >
+                  Tirs cadrés du match
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <span style={{ fontWeight: 800, fontSize: 14 }}>{activeGame.home.sog}</span>
+                  <div
+                    style={{
+                      flex: 1,
+                      height: 6,
+                      borderRadius: 999,
+                      background: '#1e293b',
+                      overflow: 'hidden',
+                      display: 'flex',
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: `${
+                          (activeGame.home.sog /
+                            Math.max(1, activeGame.home.sog + activeGame.away.sog)) *
+                          100
+                        }%`,
+                        background: '#38bdf8',
+                      }}
+                    />
+                    <div
+                      style={{
+                        flex: 1,
+                        background: '#f59e0b',
+                      }}
+                    />
+                  </div>
+                  <span style={{ fontWeight: 800, fontSize: 14 }}>{activeGame.away.sog}</span>
+                </div>
+              </div>
+            )}
+
+            {matchHighlights && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 14 }}>
+                <div
+                  style={{
+                    width: 'fit-content',
+                    background: 'rgba(15,23,42,0.8)',
+                    border: '1px solid #1e293b',
+                    borderRadius: 999,
+                    padding: '5px 12px',
+                    fontSize: 12,
+                    fontWeight: 700,
+                    color: '#e2e8f0',
+                  }}
+                >
+                  {matchHighlights.countText}
+                </div>
+                {matchHighlights.bestText && (
+                  <div
+                    style={{
+                      width: 'fit-content',
+                      background: 'rgba(15,23,42,0.8)',
+                      border: '1px solid #1e293b',
+                      borderRadius: 999,
+                      padding: '5px 12px',
+                      fontSize: 12,
+                      color: '#cbd5e1',
+                    }}
+                  >
+                    {matchHighlights.bestText}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: 8,
+                marginTop: 14,
+              }}
+            >
+              <button
+                onClick={() =>
+                  setTeamFilter(
+                    teamFilter === activeGame.home.abbrev ? 'ALL' : activeGame.home.abbrev
+                  )
+                }
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 8,
+                  padding: '10px 12px',
+                  borderRadius: 12,
+                  border:
+                    teamFilter === activeGame.home.abbrev
+                      ? '1.5px solid #38bdf8'
+                      : '1px solid #334155',
+                  background:
+                    teamFilter === activeGame.home.abbrev
+                      ? 'rgba(56,189,248,0.16)'
+                      : 'rgba(15,23,42,0.85)',
+                  color: '#f8fafc',
+                  fontWeight: 700,
+                  fontSize: 13.5,
+                  cursor: 'pointer',
+                }}
+              >
+                <TeamCrest abbrev={activeGame.home.abbrev} size={24} />
+                <span>Domicile</span>
+              </button>
+
+              <button
+                onClick={() =>
+                  setTeamFilter(
+                    teamFilter === activeGame.away.abbrev ? 'ALL' : activeGame.away.abbrev
+                  )
+                }
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 8,
+                  padding: '10px 12px',
+                  borderRadius: 12,
+                  border:
+                    teamFilter === activeGame.away.abbrev
+                      ? '1.5px solid #38bdf8'
+                      : '1px solid #334155',
+                  background:
+                    teamFilter === activeGame.away.abbrev
+                      ? 'rgba(56,189,248,0.16)'
+                      : 'rgba(15,23,42,0.85)',
+                  color: '#f8fafc',
+                  fontWeight: 700,
+                  fontSize: 13.5,
+                  cursor: 'pointer',
+                }}
+              >
+                <TeamCrest abbrev={activeGame.away.abbrev} size={24} />
+                <span>Extérieur</span>
+              </button>
+            </div>
+          </div>
+        )}
+
         {!loading && teamOverview && (
           <div
             style={{
@@ -630,23 +991,7 @@ export default function Home() {
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
-              <div
-                style={{
-                  width: 38,
-                  height: 38,
-                  borderRadius: 10,
-                  background: '#1e293b',
-                  border: '1px solid #334155',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontWeight: 800,
-                  fontSize: 12,
-                  color: '#f8fafc',
-                }}
-              >
-                {teamOverview.teamInfo.abbrev}
-              </div>
+              <TeamCrest abbrev={teamOverview.teamInfo.abbrev} size={38} />
               <div>
                 <div style={{ fontWeight: 800, fontSize: 15, color: '#f8fafc' }}>
                   {teamOverview.teamInfo.name}
@@ -671,7 +1016,7 @@ export default function Home() {
                   color: '#fbbf24',
                 }}
               >
-                Compo probable • vérifiée à {data?.checkedAt || '02:46'}
+                Compo probable • vérifiée à {data?.checkedAt || '03:30'}
               </div>
 
               <div
@@ -692,7 +1037,6 @@ export default function Home() {
               </div>
             </div>
 
-            {/* Section Power Play */}
             <div style={{ borderTop: '1px solid #1e293b', paddingTop: 10 }}>
               <div style={{ fontWeight: 800, fontSize: 13.5, color: '#f8fafc' }}>
                 ⚡ Power play
@@ -701,7 +1045,6 @@ export default function Home() {
                 unités probables, d'après les 4 derniers matchs
               </div>
 
-              {/* 1re unité */}
               <div
                 style={{
                   display: 'grid',
@@ -742,7 +1085,6 @@ export default function Home() {
                 </div>
               </div>
 
-              {/* 2e unité */}
               {teamOverview.pp2.length > 0 && (
                 <div
                   style={{
@@ -787,7 +1129,6 @@ export default function Home() {
           </div>
         )}
 
-        {/* État de chargement ou erreur */}
         {loading && (
           <div style={{ textAlign: 'center', padding: 40, color: '#94a3b8', fontSize: 14 }}>
             Analyse des statistiques NHL en cours...
@@ -810,7 +1151,6 @@ export default function Home() {
           </div>
         )}
 
-        {/* Liste des cartes joueurs */}
         {!loading &&
           filteredPlayers.map((p) => {
             const st = p.stats?.[statType] || {};
@@ -846,7 +1186,6 @@ export default function Home() {
                   marginBottom: 12,
                 }}
               >
-                {/* Ligne haute : Maillot + Infos + Étoile + Cercle Proba */}
                 <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
                   <JerseyBadge number={p.number} team={p.team} prob={prob} />
 
@@ -870,7 +1209,6 @@ export default function Home() {
                       {p.toiFormatted} de jeu
                     </div>
 
-                    {/* Badges : PP1 / PP2 + Flamme série + Variation temps de jeu */}
                     <div
                       style={{
                         display: 'flex',
@@ -933,7 +1271,6 @@ export default function Home() {
                     </div>
                   </div>
 
-                  {/* Étoile favori */}
                   <button
                     onClick={() => toggleFavorite(p.id)}
                     style={{
@@ -949,11 +1286,9 @@ export default function Home() {
                     {isFav ? '★' : '☆'}
                   </button>
 
-                  {/* Jauge circulaire */}
                   <ProbCircle prob={prob} />
                 </div>
 
-                {/* Les 10 carrés de forme (10 derniers matchs) */}
                 <div
                   style={{
                     display: 'grid',
@@ -990,7 +1325,6 @@ export default function Home() {
                   })}
                 </div>
 
-                {/* Ligne basse : X/5 5 der. | X/10 10 der. | XX % saison */}
                 <div
                   style={{
                     display: 'flex',
