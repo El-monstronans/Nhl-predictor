@@ -1,7 +1,7 @@
 export default async function handler(req, res) {
+  const BASE = ['https://api-web', 'nhle', 'com/v1'].join('.');
   try {
-    // 1. Récupérer les matchs NHL du jour
-    const schedRes = await fetch('https://nhle.com');
+    const schedRes = await fetch(`${BASE}/schedule/now`);
     const schedData = await schedRes.json();
     const today = schedData.gameWeek?.[0];
     const games = today?.games || [];
@@ -10,8 +10,7 @@ export default async function handler(req, res) {
       return res.status(200).json({ date: today?.date || "Aujourd'hui", players: [] });
     }
 
-    // 2. Récupérer le classement pour connaître les buts encaissés par équipe
-    const standRes = await fetch('https://nhle.com');
+    const standRes = await fetch(`${BASE}/standings/now`);
     const standData = await standRes.json();
     const teamsGA = {};
     let totalGA = 0;
@@ -28,12 +27,10 @@ export default async function handler(req, res) {
     }
     const leagueAvgGA = countTeams > 0 ? totalGA / countTeams : 3.0;
 
-    // 3. Récupérer les meilleurs pointeurs actuels de la ligue
-    const statsRes = await fetch('https://nhle.com');
+    const statsRes = await fetch(`${BASE}/skater-stats-leaders/current?categories=points&limit=50`);
     const statsData = await statsRes.json();
     const leaders = statsData.points || [];
 
-    // 4. Associer chaque équipe qui joue aujourd'hui à son adversaire
     const matchups = {};
     for (const g of games) {
       const home = g.homeTeam?.abbrev;
@@ -44,13 +41,12 @@ export default async function handler(req, res) {
       }
     }
 
-    // 5. Filtrer les joueurs qui jouent ce soir et calculer leur probabilité
     const activeLeaders = leaders.filter(p => matchups[p.teamAbbrev]).slice(0, 30);
 
     const results = await Promise.all(
       activeLeaders.map(async (player) => {
         try {
-          const pRes = await fetch(`https://nhle.com{player.id}/landing`);
+          const pRes = await fetch(`${BASE}/player/${player.id}/landing`);
           const pData = await pRes.json();
 
           const seasonStats = pData.featuredStats?.regularSeason?.subSeason || {};
@@ -58,20 +54,16 @@ export default async function handler(req, res) {
           const pts = seasonStats.points || 0;
           const seasonAvg = pts / gp;
 
-          // Moyenne sur les 5 derniers matchs
           const last5 = (pData.last5Games || []).slice(0, 5);
           const last5Pts = last5.reduce((sum, g) => sum + (g.points || 0), 0);
           const last5Avg = last5.length > 0 ? last5Pts / last5.length : seasonAvg;
 
-          // Taux lambda pondéré (60% saison, 40% forme récente)
           let lambda = 0.6 * seasonAvg + 0.4 * last5Avg;
 
-          // Ajustement selon la défense de l'adversaire du soir
           const match = matchups[player.teamAbbrev];
           const oppGA = teamsGA[match.opponent] || leagueAvgGA;
           lambda = lambda * (oppGA / leagueAvgGA);
 
-          // Probabilité de faire au moins 1 point (Loi de Poisson)
           const probability = Math.round((1 - Math.exp(-lambda)) * 100);
 
           return {
@@ -80,7 +72,6 @@ export default async function handler(req, res) {
             team: player.teamAbbrev,
             opponent: match.opponent,
             isHome: match.isHome,
-            headshot: player.headshot,
             seasonPts: pts,
             gp,
             last5Pts,
