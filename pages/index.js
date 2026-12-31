@@ -100,10 +100,9 @@ export default function Home() {
   const [favorites, setFavorites] = useState([]);
 
   const miniCarouselRef = useRef(null);
-  const touchStartX = useRef(0);
-  const touchStartY = useRef(0);
-  const touchCurrentX = useRef(0);
-  const isSwiping = useRef(false);
+  const touchStartX = useRef(null);
+  const touchStartY = useRef(null);
+  const touchCurrentX = useRef(null);
   const [swipeDelta, setSwipeDelta] = useState(0);
 
   useEffect(() => {
@@ -220,27 +219,27 @@ export default function Home() {
     touchStartX.current = e.touches[0].clientX;
     touchStartY.current = e.touches[0].clientY;
     touchCurrentX.current = e.touches[0].clientX;
-    isSwiping.current = true;
   };
 
   const handleTouchMove = (e) => {
-    if (!isSwiping.current || !e.touches || !e.touches[0]) return;
+    if (touchStartX.current === null || !e.touches || !e.touches[0]) return;
     const x = e.touches[0].clientX;
     const y = e.touches[0].clientY;
     touchCurrentX.current = x;
     const dx = x - touchStartX.current;
     const dy = y - touchStartY.current;
     if (Math.abs(dx) > Math.abs(dy)) {
-      setSwipeDelta(Math.max(-80, Math.min(80, dx * 0.4)));
+      setSwipeDelta(Math.max(-90, Math.min(90, dx * 0.45)));
     }
   };
 
   const handleTouchEnd = () => {
-    if (!isSwiping.current) return;
+    if (touchStartX.current === null) return;
     const dx = touchCurrentX.current - touchStartX.current;
-    isSwiping.current = false;
+    touchStartX.current = null;
+    touchStartY.current = null;
     setSwipeDelta(0);
-    if (Math.abs(dx) >= 35) {
+    if (Math.abs(dx) >= 30) {
       if (dx < 0) selectGameByOffset(1);
       else selectGameByOffset(-1);
     }
@@ -346,7 +345,7 @@ export default function Home() {
   const awayColor = TEAM_COLORS[activeGame?.away?.abbrev]?.primary || '#0f172a';
 
   return (
-    <div style={{ minHeight: '100vh', background: '#080e1a', color: '#f1f5f9', fontFamily: 'system-ui, sans-serif', paddingBottom: 40 }}>
+    <div style={{ minHeight: '100vh', overflowX: 'hidden', background: '#080e1a', color: '#f1f5f9', fontFamily: 'system-ui, sans-serif', paddingBottom: 40 }}>
       <Head>
         <title>Décisifs NHL — Matchs, Probabilités &amp; Power Play</title>
         <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -488,11 +487,19 @@ export default function Home() {
                 border: '1px solid #1e293b',
                 borderRadius: 18,
                 padding: 16,
+                touchAction: 'pan-y',
                 transform: `translateX(${swipeDelta}px)`,
                 transition: swipeDelta === 0 ? 'transform 0.2s ease-out' : 'none',
                 userSelect: 'none',
               }}
             >
+              {data.games.length > 1 && (
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10, fontSize: 11.5, color: '#94a3b8' }}>
+                  <span>Match {activeGameIndex + 1} / {data.games.length}</span>
+                  <span>⇄ Glisser pour changer</span>
+                </div>
+              )}
+
               <div style={{ display: 'grid', gridTemplateColumns: '1fr auto 1fr', alignItems: 'center', gap: 8, textAlign: 'center' }}>
                 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
                   <TeamCrest abbrev={activeGame.home.abbrev} size={48} />
@@ -583,7 +590,7 @@ export default function Home() {
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 12 }}>
               <div style={{ display: 'inline-block', width: 'fit-content', padding: '4px 10px', borderRadius: 999, fontSize: 11.5, fontWeight: 600, background: 'rgba(245,158,11,0.12)', border: '1px solid rgba(245,158,11,0.35)', color: '#fbbf24' }}>
-                Compo probable • vérifiée à {data?.checkedAt || '04:48'}
+                Compo probable • vérifiée à {data?.checkedAt || '04:55'}
               </div>
               <div style={{ display: 'inline-block', width: 'fit-content', padding: '4px 10px', borderRadius: 999, fontSize: 11.5, fontWeight: 600, background: 'rgba(34,197,94,0.12)', border: '1px solid rgba(34,197,94,0.35)', color: '#4ade80' }}>
                 vs {teamOverview.oppInfo.abbrev} : {teamOverview.oppInfo.gaPerGame} buts concédés/m • {formatOrdinalFr(teamOverview.oppInfo.gaRank)}
