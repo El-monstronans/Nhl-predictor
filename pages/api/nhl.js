@@ -51,10 +51,40 @@ export default async function handler(req, res) {
   const resolvedDate = dateParam === 'now' ? parisToday : dateParam;
 
   try {
-    const [schedData, standData] = await Promise.all([
+    const [schedData, standData, leadersRaw] = await Promise.all([
       safeFetchJson(`${BASE}/schedule/${resolvedDate}`),
       safeFetchJson(`${BASE}/standings/now`),
+      safeFetchJson(
+        `${BASE}/skater-stats-leaders/current?categories=points,goals,assists,shots&limit=35`
+      ),
     ]);
+
+    const formatLeaderList = (arr) =>
+      (arr || []).map((item, idx) => {
+        const firstName = item.firstName?.default || '';
+        const lastName = item.lastName?.default || '';
+        const posCode = item.position || 'C';
+        return {
+          rank: idx + 1,
+          id: item.id,
+          name: `${firstName} ${lastName}`.trim(),
+          lastName,
+          number: item.sweaterNumber || '',
+          team: item.teamAbbrev || '',
+          teamName: item.teamName?.default || item.teamAbbrev || '',
+          position: posCode === 'D' ? 'Défenseur' : 'Attaquant',
+          posCode,
+          value: Number(item.value || 0),
+          headshot: item.headshot || null,
+        };
+      });
+
+    const leaders = {
+      points: formatLeaderList(leadersRaw?.points),
+      goals: formatLeaderList(leadersRaw?.goals),
+      assists: formatLeaderList(leadersRaw?.assists),
+      shots: formatLeaderList(leadersRaw?.shots),
+    };
 
     if (!schedData) {
       return res.status(502).json({ error: 'API NHL temporairement indisponible.' });
@@ -164,6 +194,7 @@ export default async function handler(req, res) {
         gameWeek,
         games: [],
         players: [],
+        leaders,
       });
     }
 
@@ -185,10 +216,9 @@ export default async function handler(req, res) {
 
     const activeGame = games.find((g) => g.id === selectedGameId) || games[0];
 
-    const [homeStats, awayStats, ptsData] = await Promise.all([
+    const [homeStats, awayStats] = await Promise.all([
       safeFetchJson(`${BASE}/club-stats/${activeGame.home.abbrev}/now`),
       safeFetchJson(`${BASE}/club-stats/${activeGame.away.abbrev}/now`),
-      safeFetchJson(`${BASE}/skater-stats-leaders/current?categories=points&limit=80`),
     ]);
 
     const pickTopSkaters = (clubObj, teamAbbrev, count) => {
@@ -216,7 +246,7 @@ export default async function handler(req, res) {
     }
 
     let extraCount = 0;
-    for (const p of ptsData?.points || []) {
+    for (const p of leadersRaw?.points || []) {
       if (
         teamMatchMap[p.teamAbbrev] &&
         teamMatchMap[p.teamAbbrev].gameId !== activeGame.id &&
@@ -369,6 +399,7 @@ export default async function handler(req, res) {
             });
 
             return {
+              seasonTotal: Number(seasonTotal || 0),
               seasonAvg: Number(seasonAvg.toFixed(2)),
               avg10: Number(last10Avg.toFixed(2)),
               proj: Number(lambdaCombined.toFixed(2)),
@@ -458,6 +489,7 @@ export default async function handler(req, res) {
       gameWeek,
       games,
       players: validPlayers,
+      leaders,
     });
   } catch (error) {
     res.status(500).json({
