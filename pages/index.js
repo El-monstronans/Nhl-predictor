@@ -323,13 +323,16 @@ function PlayerDetailModal({ player, statType, threshold, modelMode, isFav, onTo
     </div>
   );
 }
+
 export default function Home() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshingGame, setRefreshingGame] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  const [selectedDate, setSelectedDate] = useState('now');
+  const [selectedDate, setSelectedDate] = useState(() =>
+    new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Paris' })
+  );
   const [selectedGameId, setSelectedGameId] = useState(null);
   const [teamFilter, setTeamFilter] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
@@ -394,7 +397,7 @@ export default function Home() {
   }, [data?.gameWeek]);
 
   const activeDateStr = useMemo(() => {
-    if (selectedDate !== 'now') return selectedDate;
+    if (selectedDate && selectedDate !== 'now') return selectedDate;
     return data?.date || dateTabs.find((t) => t.isToday)?.iso;
   }, [selectedDate, data?.date, dateTabs]);
 
@@ -537,7 +540,8 @@ export default function Home() {
     });
     return list;
   }, [data, searchQuery, mainTab, activeGame, teamFilter, favorites, posFilter, statType, modelMode, threshold, sortBy]);
-  const activeHighlights = useMemo(() => {
+
+    const activeHighlights = useMemo(() => {
     if (!activeGame || !data?.players) return null;
     const gamePlayers = data.players.filter((p) => p.gameId === activeGame.id);
     if (!gamePlayers.length) return null;
@@ -653,7 +657,7 @@ export default function Home() {
           {dateTabs.map((dt) => {
             const isSel = dt.iso === activeDateStr;
             return (
-              <button key={dt.iso} onClick={() => { setSelectedDate(dt.isToday ? 'now' : dt.iso); setSelectedGameId(null); setTeamFilter('ALL'); }} style={{ padding: '8px 13px', borderRadius: 12, border: isSel ? '1.5px solid #38bdf8' : '1px solid #1e293b', background: isSel ? '#111c33' : '#0f172a', color: '#f8fafc', cursor: 'pointer', flexShrink: 0, textAlign: 'center', minWidth: 82 }}>
+              <button key={dt.iso} onClick={() => { setSelectedDate(dt.iso); setSelectedGameId(null); setTeamFilter('ALL'); }} style={{ padding: '8px 13px', borderRadius: 12, border: isSel ? '1.5px solid #38bdf8' : '1px solid #1e293b', background: isSel ? '#111c33' : '#0f172a', color: '#f8fafc', cursor: 'pointer', flexShrink: 0, textAlign: 'center', minWidth: 82 }}>
                 <div style={{ fontWeight: 800, fontSize: 12.5, color: dt.isToday ? '#38bdf8' : '#f8fafc' }}>{dt.topLabel}</div>
                 <div style={{ fontSize: 11, marginTop: 2, color: dt.isToday ? '#f87171' : '#94a3b8', fontWeight: dt.isToday ? 700 : 500 }}>{dt.subLabel}</div>
               </button>
