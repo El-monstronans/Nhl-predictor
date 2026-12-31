@@ -45,9 +45,14 @@ export default async function handler(req, res) {
     }
   };
 
+  const parisToday = new Date().toLocaleDateString('en-CA', {
+    timeZone: 'Europe/Paris',
+  });
+  const resolvedDate = dateParam === 'now' ? parisToday : dateParam;
+
   try {
     const [schedData, standData] = await Promise.all([
-      safeFetchJson(`${BASE}/schedule/${dateParam}`),
+      safeFetchJson(`${BASE}/schedule/${resolvedDate}`),
       safeFetchJson(`${BASE}/standings/now`),
     ]);
 
@@ -60,8 +65,7 @@ export default async function handler(req, res) {
       numberOfGames: d.numberOfGames || (d.games ? d.games.length : 0),
     }));
 
-    const targetDate =
-      dateParam === 'now' ? schedData.gameWeek?.[0]?.date : dateParam;
+    const targetDate = resolvedDate;
 
     const dayObj =
       (schedData.gameWeek || []).find((d) => d.date === targetDate) ||
