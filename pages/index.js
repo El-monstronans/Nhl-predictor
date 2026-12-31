@@ -214,7 +214,6 @@ export default function Home() {
     });
   };
 
-  // Construction de la liste des 7 jours (3 jours avant -> aujourd'hui -> 3 jours après)
   const dateTabs = useMemo(() => {
     const todayStr = new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Paris' });
     const [y, m, d] = todayStr.split('-').map(Number);
@@ -296,7 +295,6 @@ export default function Home() {
     }
   };
 
-  // Chargement quand on change de date
   useEffect(() => {
     fetchData(selectedDate, null, false);
   }, [selectedDate]);
@@ -306,7 +304,6 @@ export default function Home() {
     return data.games.find((g) => g.id === selectedGameId) || data.games[0];
   }, [data, selectedGameId]);
 
-  // Synchronise automatiquement le défilement du carrousel quand un match est sélectionné
   useEffect(() => {
     if (!carouselRef.current || !data?.games?.length || !activeGame) return;
     const idx = data.games.findIndex((g) => g.id === activeGame.id);
@@ -322,7 +319,6 @@ export default function Home() {
   const handleSelectGame = (gameId) => {
     setSelectedGameId(gameId);
     setTeamFilter('ALL');
-    // Charge les joueurs de ce match en arrière-plan sans effacer la carte visuelle
     fetchData(selectedDate, gameId, true);
   };
 
@@ -509,6 +505,12 @@ export default function Home() {
   const homeColor = TEAM_COLORS[activeGame?.home?.abbrev]?.primary || '#1e293b';
   const awayColor = TEAM_COLORS[activeGame?.away?.abbrev]?.primary || '#0f172a';
 
+  const dayHeadingText = activeDateTab?.isToday
+    ? 'Matchs du jour'
+    : activeDateTab?.isPast
+    ? `Résultats du ${activeDateTab.fullLabel}`
+    : `Matchs du ${activeDateTab?.fullLabel || ''}`;
+
   return (
     <div
       style={{
@@ -520,12 +522,11 @@ export default function Home() {
       }}
     >
       <Head>
-        <title>Décisifs NHL — Matchs, Probabilités & Power Play</title>
+        <title>Décisifs NHL — Matchs, Probabilités &amp; Power Play</title>
         <meta name="viewport" content="width=device-width, initial-scale=1" />
       </Head>
 
       <div style={{ maxWidth: 540, margin: '0 auto', padding: '12px 14px' }}>
-        {/* En-tête : Palet + Décisifs NHL + Barre de recherche */}
         <div
           style={{
             display: 'flex',
@@ -607,7 +608,6 @@ export default function Home() {
           </div>
         </div>
 
-        {/* Navigation principale */}
         <div
           style={{
             display: 'flex',
@@ -649,7 +649,6 @@ export default function Home() {
           })}
         </div>
 
-        {/* Onglets de statistique : Tirs cadrés / Décisif / Buteur / Passeur */}
         <div
           style={{
             display: 'grid',
@@ -692,7 +691,6 @@ export default function Home() {
           })}
         </div>
 
-        {/* Barre horizontale des dates (DIM 27 | LUN 28 | MAR 29 | AUJ. | JEU 31) */}
         <div
           style={{
             display: 'flex',
@@ -749,14 +747,9 @@ export default function Home() {
           })}
         </div>
 
-        {/* Titre du jour sélectionné + résumé */}
         <div style={{ marginBottom: 10, paddingLeft: 2 }}>
           <div style={{ fontWeight: 800, fontSize: 17, color: '#f8fafc' }}>
-            {activeDateTab?.isToday
-              ? "Matchs d'aujourd'hui"
-              : activeDateTab?.isPast
-              ? `Résultats du ${activeDateTab.fullLabel}`
-              : `Matchs du ${activeDateTab?.fullLabel || ''}`}
+            {dayHeadingText}
           </div>
           {data?.games && (
             <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 2 }}>
@@ -765,7 +758,6 @@ export default function Home() {
           )}
         </div>
 
-        {/* Paliers 1+ / 2+ / 3+ / 4+ */}
         <div
           style={{
             display: 'grid',
@@ -803,7 +795,6 @@ export default function Home() {
           })}
         </div>
 
-        {/* 3 menus déroulants : Poste | Modèle | Tri */}
         <div
           style={{
             display: 'grid',
@@ -867,7 +858,6 @@ export default function Home() {
           </select>
         </div>
 
-        {/* Carrousel horizontal des matchs synchronisé */}
         {mainTab === 'matchs' && !searchQuery && data?.games?.length > 0 && (
           <div style={{ position: 'relative', marginBottom: 12 }}>
             <button
@@ -964,7 +954,6 @@ export default function Home() {
           </div>
         )}
 
-        {/* Grande carte visuelle du match sélectionné */}
         {mainTab === 'matchs' && !searchQuery && activeGame && (
           <div
             style={{
@@ -1236,7 +1225,6 @@ export default function Home() {
           </div>
         )}
 
-        {/* Encadré Composition & Power Play de l'équipe */}
         {!loading && !searchQuery && teamOverview && (
           <div
             style={{
@@ -1273,7 +1261,7 @@ export default function Home() {
                   color: '#fbbf24',
                 }}
               >
-                Compo probable • vérifiée à {data?.checkedAt || '03:40'}
+                Compo probable • vérifiée à {data?.checkedAt || '03:58'}
               </div>
 
               <div
@@ -1299,7 +1287,7 @@ export default function Home() {
                 ⚡ Power play
               </div>
               <div style={{ fontSize: 11.5, color: '#94a3b8', marginBottom: 10 }}>
-                unités probables, d'après les 4 derniers matchs
+                unités probables (4 derniers matchs)
               </div>
 
               <div
@@ -1630,3 +1618,8 @@ export default function Home() {
                 </div>
               </div>
             );
+          })}
+      </div>
+    </div>
+  );
+}
