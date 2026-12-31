@@ -51,12 +51,13 @@ export default async function handler(req, res) {
   const resolvedDate = dateParam === 'now' ? parisToday : dateParam;
 
   try {
-    const [schedData, standData, leadersRaw] = await Promise.all([
+    const [schedData, standData, ptsData, goalsData, assistsData, shotsData] = await Promise.all([
       safeFetchJson(`${BASE}/schedule/${resolvedDate}`),
       safeFetchJson(`${BASE}/standings/now`),
-      safeFetchJson(
-        `${BASE}/skater-stats-leaders/current?categories=points,goals,assists,shots&limit=35`
-      ),
+      safeFetchJson(`${BASE}/skater-stats-leaders/current?categories=points&limit=40`),
+      safeFetchJson(`${BASE}/skater-stats-leaders/current?categories=goals&limit=40`),
+      safeFetchJson(`${BASE}/skater-stats-leaders/current?categories=assists&limit=40`),
+      safeFetchJson(`${BASE}/skater-stats-leaders/current?categories=shotsOnGoal&limit=40`),
     ]);
 
     const formatLeaderList = (arr) =>
@@ -80,10 +81,10 @@ export default async function handler(req, res) {
       });
 
     const leaders = {
-      points: formatLeaderList(leadersRaw?.points),
-      goals: formatLeaderList(leadersRaw?.goals),
-      assists: formatLeaderList(leadersRaw?.assists),
-      shots: formatLeaderList(leadersRaw?.shots),
+      points: formatLeaderList(ptsData?.points),
+      goals: formatLeaderList(goalsData?.goals),
+      assists: formatLeaderList(assistsData?.assists),
+      shots: formatLeaderList(shotsData?.shotsOnGoal || shotsData?.shots),
     };
 
     if (!schedData) {
@@ -246,7 +247,7 @@ export default async function handler(req, res) {
     }
 
     let extraCount = 0;
-    for (const p of leadersRaw?.points || []) {
+    for (const p of ptsData?.points || []) {
       if (
         teamMatchMap[p.teamAbbrev] &&
         teamMatchMap[p.teamAbbrev].gameId !== activeGame.id &&
