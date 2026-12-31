@@ -90,23 +90,34 @@ export default async function handler(req, res) {
 
     const topLeaderIds = new Set();
     for (const cat of ['points', 'goals', 'assists', 'shots']) {
-      for (const item of leaders[cat].slice(0, 15)) {
+      for (const item of leaders[cat].slice(0, 20)) {
         topLeaderIds.add(item.id);
       }
     }
 
     const leaderLandingMap = new Map();
+    const leaderLogsMap = new Map();
+
     await Promise.all(
       Array.from(topLeaderIds).map(async (pid) => {
         const pData = await safeFetchJson(`${BASE}/player/${pid}/landing`);
-        if (pData) leaderLandingMap.set(pid, pData);
+        if (!pData) return;
+        leaderLandingMap.set(pid, pData);
+        const seasonId = String(pData.featuredStats?.season || '20262027');
+        const logData = await safeFetchJson(`${BASE}/player/${pid}/game-log/${seasonId}/2`);
+        const logs =
+          logData?.gameLog && logData.gameLog.length > 0
+            ? logData.gameLog
+            : pData.last5Games || [];
+        leaderLogsMap.set(pid, logs);
       })
     );
 
     const computeStreakFromLogs = (logs, key) => {
       let s = 0;
       for (const g of logs || []) {
-        if ((g[key] || 0) >= 1) s++;
+        const val = key === 'shots' ? (g.shots ?? g.sog ?? 0) : (g[key] || 0);
+        if (val >= 1) s++;
         else break;
       }
       return s;
@@ -114,13 +125,13 @@ export default async function handler(req, res) {
 
     for (const cat of ['points', 'goals', 'assists', 'shots']) {
       for (const item of leaders[cat]) {
-        const pData = leaderLandingMap.get(item.id);
-        if (pData?.last5Games) {
+        const logs = leaderLogsMap.get(item.id);
+        if (logs && logs.length > 0) {
           item.streaks = {
-            points: computeStreakFromLogs(pData.last5Games, 'points'),
-            goals: computeStreakFromLogs(pData.last5Games, 'goals'),
-            assists: computeStreakFromLogs(pData.last5Games, 'assists'),
-            shots: computeStreakFromLogs(pData.last5Games, 'shots'),
+            points: computeStreakFromLogs(logs, 'points'),
+            goals: computeStreakFromLogs(logs, 'goals'),
+            assists: computeStreakFromLogs(logs, 'assists'),
+            shots: computeStreakFromLogs(logs, 'shots'),
           };
         }
       }
@@ -307,18 +318,20 @@ export default async function handler(req, res) {
           if (!pData) return null;
 
           const seasonId = String(pData.featuredStats?.season || '20262027');
-          const logData = await safeFetchJson(
-            `${BASE}/player/${p.id}/game-log/${seasonId}/2`
-          );
+          let allLogs = leaderLogsMap.get(p.id);
+          if (!allLogs) {
+            const logData = await safeFetchJson(
+              `${BASE}/player/${p.id}/game-log/${seasonId}/2`
+            );
+            allLogs =
+              logData?.gameLog && logData.gameLog.length > 0
+                ? logData.gameLog
+                : pData.last5Games || [];
+          }
 
           const m = teamMatchMap[p.teamAbbrev];
           const season = pData.featuredStats?.regularSeason?.subSeason || {};
           const gp = season.gamesPlayed || 1;
-
-          const allLogs =
-            logData?.gameLog && logData.gameLog.length > 0
-              ? logData.gameLog
-              : pData.last5Games || [];
 
           const last10Logs = allLogs.slice(0, 10);
           const last5Logs = allLogs.slice(0, 5);
