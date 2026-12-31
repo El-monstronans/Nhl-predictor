@@ -922,8 +922,7 @@ export default function Home() {
               </div>
             )}
 
-              </div>
-            )}
+              
 
             {mainTab === 'matchs' && !searchQuery && activeGame && (
               <div style={{ marginBottom: 14 }}>
