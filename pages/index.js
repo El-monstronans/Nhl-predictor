@@ -411,7 +411,8 @@ export default function Home() {
       const params = new URLSearchParams();
       if (dateStr) params.set('date', dateStr);
       if (gameId) params.set('gameId', String(gameId));
-      const res = await fetch(`/api/nhl?${params.toString()}`);
+      params.set('_t', String(Date.now()));
+      const res = await fetch(`/api/nhl?${params.toString()}`, { cache: 'no-store' });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Erreur serveur');
       setData(json);
@@ -706,26 +707,27 @@ export default function Home() {
                     background: '#0f172a',
                     border: '1px solid #1e293b',
                     borderRadius: 16,
-                    padding: '12px 12px',
+                    padding: '12px',
                     marginBottom: 10,
-                    display: 'flex',
+                    display: 'grid',
+                    gridTemplateColumns: '28px 54px 1fr 28px 60px',
                     alignItems: 'center',
-                    gap: 9,
+                    gap: 8,
                     cursor: matchedPlayer ? 'pointer' : 'default',
                   }}
                 >
-                  <div style={{ width: 24, textAlign: 'center', fontWeight: 900, fontSize: 14, color: medalColor, flexShrink: 0 }}>
+                  <div style={{ textAlign: 'center', fontWeight: 900, fontSize: 14, color: medalColor }}>
                     #{displayRank}
                   </div>
 
                   <JerseyBadge number={item.number} team={item.team} prob={displayRank <= 3 ? 75 : 55} />
 
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontWeight: 800, fontSize: 14.5, color: '#f8fafc', lineHeight: 1.2 }}>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 800, fontSize: 14.5, color: '#f8fafc', lineHeight: 1.25 }}>
                       {item.name}
                       {matchedPlayer && <span style={{ color: '#38bdf8', marginLeft: 4 }}>›</span>}
                     </div>
-                    <div style={{ fontSize: 11.5, color: '#94a3b8', marginTop: 3 }}>
+                    <div style={{ fontSize: 11.5, color: '#94a3b8', marginTop: 2 }}>
                       <strong style={{ color: '#cbd5e1' }}>{item.team}</strong> • {item.position}{item.number ? ` • #${item.number}` : ''}
                     </div>
                     {streakCount >= 2 && (
@@ -742,7 +744,7 @@ export default function Home() {
                       e.stopPropagation();
                       toggleFavorite(item.id);
                     }}
-                    style={{ background: 'transparent', border: 'none', fontSize: 19, color: isFav ? '#facc15' : '#64748b', cursor: 'pointer', padding: 2, flexShrink: 0 }}
+                    style={{ background: 'transparent', border: 'none', fontSize: 19, color: isFav ? '#facc15' : '#64748b', cursor: 'pointer', padding: 0, textAlign: 'center' }}
                   >
                     {isFav ? '★' : '☆'}
                   </button>
@@ -751,10 +753,8 @@ export default function Home() {
                     background: 'rgba(56,189,248,0.12)',
                     border: '1px solid rgba(56,189,248,0.35)',
                     borderRadius: 12,
-                    padding: '6px 10px',
+                    padding: '6px 6px',
                     textAlign: 'center',
-                    minWidth: 54,
-                    flexShrink: 0,
                   }}>
                     <div style={{ fontSize: 17, fontWeight: 900, color: '#38bdf8', lineHeight: 1.1 }}>{item.value}</div>
                     <div style={{ fontSize: 9.5, color: '#94a3b8', marginTop: 2 }}>{statLabels[statType]}</div>
@@ -870,4 +870,5 @@ export default function Home() {
                       <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 2 }}>{getGameStatusLabel(activeGame)}</div>
                     </div>
                     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                      <TeamCrest abbrev={activeGam
+                      <TeamCrest abbrev={activeGame.away.abbrev} size={48} />
+       
