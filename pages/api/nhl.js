@@ -168,11 +168,13 @@ export default async function handler(req, res) {
       teamMatchMap[g.home.abbrev] = {
         gameId: g.id,
         opponent: g.away.abbrev,
+        teamFullName: g.home.name,
         isHome: true,
       };
       teamMatchMap[g.away.abbrev] = {
         gameId: g.id,
         opponent: g.home.abbrev,
+        teamFullName: g.away.name,
         isHome: false,
       };
     }
@@ -293,17 +295,34 @@ export default async function handler(req, res) {
               ? Math.min(255, Math.max(45, Math.round(55 + ppScore * 205)))
               : Math.max(25, Math.round((recentAvgToiSec / 1200) * 55));
 
+          const recentPpScore =
+            (last5Logs.length > 0 ? recentPpPts / last5Logs.length : seasonPpPts / gp) * 1.4 +
+            (recentAvgToiSec / 1200) * 0.12;
+          const estRecentPpSec =
+            recentPpScore > 0.08
+              ? Math.min(270, Math.max(40, Math.round(55 + recentPpScore * 205)))
+              : estPpSec;
+
           const oppGA = teamsGA[m.opponent] || leagueAvgGA;
           const oppFactor = oppGA / leagueAvgGA;
           const homeFactor = m.isHome ? 1.04 : 0.97;
 
           const buildStatModel = (key, seasonTotal) => {
             const seasonAvg = (seasonTotal || 0) / gp;
+            const seasonChrono = allLogs
+              .slice()
+              .reverse()
+              .map((g) => g[key] || 0);
             const last10Chrono = last10Logs
               .slice()
               .reverse()
               .map((g) => g[key] || 0);
             const last5Recent = last5Logs.map((g) => g[key] || 0);
+
+            const last10Avg =
+              last10Chrono.length > 0
+                ? last10Chrono.reduce((a, b) => a + b, 0) / last10Chrono.length
+                : seasonAvg;
 
             const last5Avg =
               last5Recent.length > 0
@@ -346,9 +365,12 @@ export default async function handler(req, res) {
             });
 
             return {
+              seasonAvg: Number(seasonAvg.toFixed(2)),
+              avg10: Number(last10Avg.toFixed(2)),
               proj: Number(lambdaCombined.toFixed(2)),
               projSeason: Number(lambdaSeason.toFixed(2)),
               projForm: Number(lambdaForm.toFixed(2)),
+              seasonLogs: seasonChrono,
               last10: last10Chrono,
               seasonHitPct,
               streak,
@@ -370,12 +392,23 @@ export default async function handler(req, res) {
             position: posCode === 'D' ? 'Défenseur' : 'Attaquant',
             posCode,
             team: p.teamAbbrev,
+            teamName: m.teamFullName || p.teamAbbrev,
             opponent: m.opponent,
             isHome: m.isHome,
             gameId: m.gameId,
+            gamesPlayed: season.gamesPlayed || allLogs.length || 0,
             gameActual,
             avgPpSec: estPpSec,
             avgPpFormatted: secondsToToi(estPpSec),
+            recentPpFormatted: secondsToToi(estRecentPpSec),
+            toiSeason:
+              seasonAvgToiSec > 0
+                ? secondsToToi(seasonAvgToiSec)
+                : season.avgToi || '16:30',
+            toi5:
+              recentAvgToiSec > 0
+                ? secondsToToi(recentAvgToiSec)
+                : season.avgToi || '16:30',
             toiSeconds: Math.round(recentAvgToiSec),
             toiFormatted:
               recentAvgToiSec > 0
