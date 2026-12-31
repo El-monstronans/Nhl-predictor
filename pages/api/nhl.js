@@ -28,9 +28,28 @@ export default async function handler(req, res) {
     return `${m}:${String(s).padStart(2, '0')}`;
   };
 
+  const safeFetchJson = async (url) => {
+    try {
+      const r = await fetch(url, {
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': 'Mozilla/5.0',
+        },
+      });
+      if (!r.ok) return null;
+      const text = await r.text();
+      if (!text || text.trim().startsWith('<')) return null;
+      return JSON.parse(text);
+    } catch {
+      return null;
+    }
+  };
+
   try {
-    const schedRes = await fetch(`${BASE}/schedule/${dateParam}`);
-    const schedData = await schedRes.json();
+    const schedData = await safeFetchJson(`${BASE}/schedule/${dateParam}`);
+    if (!schedData) {
+      return res.status(502).json({ error: 'API NHL temporairement indisponible.' });
+    }
 
     const gameWeek = (schedData.gameWeek || []).map((d) => ({
       date: d.date,
@@ -45,8 +64,7 @@ export default async function handler(req, res) {
       schedData.gameWeek?.[0];
     const rawGames = dayObj?.games || [];
 
-    const standRes = await fetch(`${BASE}/standings/now`);
-    const standData = await standRes.json();
+    const standData = (await safeFetchJson(`${BASE}/standings/now`)) || { standings: [] };
     const teamsGA = {};
     const teamListGA = [];
     let totalGA = 0;
@@ -121,15 +139,13 @@ export default async function handler(req, res) {
       };
     }
 
-    const [ptsRes, goalsRes] = await Promise.all([
-      fetch(`${BASE}/skater-stats-leaders/current?categories=points&limit=180`),
-      fetch(`${BASE}/skater-stats-leaders/current?categories=goals&limit=120`),
+    const [ptsData, goalsData] = await Promise.all([
+      safeFetchJson(`${BASE}/skater-stats-leaders/current?categories=points&limit=180`),
+      safeFetchJson(`${BASE}/skater-stats-leaders/current?categories=goals&limit=120`),
     ]);
-    const ptsData = await ptsRes.json();
-    const goalsData = await goalsRes.json();
 
     const mergedMap = new Map();
-    for (const p of [...(ptsData.points || []), ...(goalsData.goals || [])]) {
+    for (const p of [...(ptsData?.points || []), ...(goalsData?.goals || [])]) {
       if (teamMatchMap[p.teamAbbrev] && !mergedMap.has(p.id)) {
         mergedMap.set(p.id, p);
       }
@@ -140,29 +156,33 @@ export default async function handler(req, res) {
 
     const matchPlayers = allPlaying
       .filter((p) => teamMatchMap[p.teamAbbrev].gameId === activeGameId)
-      .slice(0, 32);
+      .slice(0, 30);
     const otherPlayers = allPlaying
       .filter((p) => teamMatchMap[p.teamAbbrev].gameId !== activeGameId)
-      .slice(0, 18);
+      .slice(0, 16);
 
     const targets = [...matchPlayers, ...otherPlayers];
 
     const detailedPlayers = await Promise.all(
       targets.map(async (p) => {
         try {
-          const [pRes, logRes] = await Promise.all([
-            fetch(`${BASE}/player/${p.id}/landing`),
-            fetch(`${BASE}/player/${p.id}/game-log/now`),
-          ]);
-          const pData = await pRes.json();
-          const logData = logRes.ok ? await logRes.json() : { gameLog: [] };
+          const pData = await safeFetchJson(`${BASE}/player/${p.id}/landing`);
+          if (!pData) return null;
+
+          const seasonId = pData.currentTeamRoster
+            ? '20262027'
+            : String(pData.featuredStats?.season || '20262027');
+
+          const logData = await safeFetchJson(
+            `${BASE}/player/${p.id}/game-log/${seasonId}/2`
+          );
 
           const m = teamMatchMap[p.teamAbbrev];
           const season = pData.featuredStats?.regularSeason?.subSeason || {};
           const gp = season.gamesPlayed || 1;
 
           const allLogs =
-            logData.gameLog && logData.gameLog.length > 0
+            logData?.gameLog && logData.gameLog.length > 0
               ? logData.gameLog
               : pData.last5Games || [];
 
@@ -170,6 +190,7 @@ export default async function handler(req, res) {
           const last5Logs = allLogs.slice(0, 5);
           const last4Logs = allLogs.slice(0, 4);
 
+          // Temps de glace moyen saison vs 5 derniers matchs
           const seasonAvgToiSec = toiToSeconds(season.avgToi);
           const recentToiSecs = last5Logs
             .map((g) => toiToSeconds(g.toi))
@@ -190,10 +211,18 @@ export default async function handler(req, res) {
             toiDiff = `${sign}${secondsToToi(toiDiffSec)}`;
           }
 
-          const ppSecs4 = last4Logs.map((g) => toiToSeconds(g.powerPlayToi));
-          const avgPpSec =
-            ppSecs4.length > 0
-              ? Math.round(ppSecs4.reduce((a, b) => a + b, 0) / ppSecs4.length)
+          // Score Power Play basé sur les points PP sur la saison + 4 derniers matchs
+          const seasonPpPts = season.powerPlayPoints || 0;
+          const recentPpPts = last4Logs.reduce(
+            (acc, g) => acc + (g.powerPlayPoints || 0),
+            0
+          );
+          const ppScore = seasonPpPts / gp + recentPpPts * 0.35;
+
+          // Estimation réaliste du temps PP en secondes selon la production PP et le TOI
+          const estPpSec =
+            ppScore > 0.05
+              ? Math.min(255, Math.max(45, Math.round(65 + ppScore * 210)))
               : 0;
 
           const oppGA = teamsGA[m.opponent] || leagueAvgGA;
@@ -275,8 +304,8 @@ export default async function handler(req, res) {
             opponent: m.opponent,
             isHome: m.isHome,
             gameId: m.gameId,
-            avgPpSec,
-            avgPpFormatted: secondsToToi(avgPpSec),
+            avgPpSec: estPpSec,
+            avgPpFormatted: secondsToToi(estPpSec),
             toiSeconds: Math.round(recentAvgToiSec),
             toiFormatted:
               recentAvgToiSec > 0
