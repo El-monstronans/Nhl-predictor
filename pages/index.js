@@ -195,7 +195,12 @@ export default function Home() {
   const [sortBy, setSortBy] = useState('prob');
 
   const [favorites, setFavorites] = useState([]);
+  const [dragOffsetX, setDragOffsetX] = useState(0);
+
   const carouselRef = useRef(null);
+  const swipeStartX = useRef(null);
+  const swipeStartY = useRef(null);
+  const swipeLastX = useRef(null);
 
   useEffect(() => {
     try {
@@ -327,6 +332,43 @@ export default function Home() {
     const idx = data.games.findIndex((g) => g.id === activeGame.id);
     const nextIdx = (idx + dir + data.games.length) % data.games.length;
     handleSelectGame(data.games[nextIdx].id);
+  };
+
+  const onSwipeStart = (clientX, clientY) => {
+    swipeStartX.current = clientX;
+    swipeStartY.current = clientY;
+    swipeLastX.current = clientX;
+    setDragOffsetX(0);
+  };
+
+  const onSwipeMove = (clientX, clientY) => {
+    if (swipeStartX.current === null) return;
+    const dx = clientX - swipeStartX.current;
+    const dy = clientY - swipeStartY.current;
+    swipeLastX.current = clientX;
+    if (Math.abs(dx) > Math.abs(dy)) {
+      setDragOffsetX(Math.max(-90, Math.min(90, dx * 0.45)));
+    }
+  };
+
+  const onSwipeFinish = () => {
+    if (swipeStartX.current === null || swipeLastX.current === null) {
+      setDragOffsetX(0);
+      return;
+    }
+    const dx = swipeLastX.current - swipeStartX.current;
+    swipeStartX.current = null;
+    swipeStartY.current = null;
+    swipeLastX.current = null;
+    setDragOffsetX(0);
+
+    if (Math.abs(dx) >= 32) {
+      if (dx < 0) {
+        selectGameByOffset(1);
+      } else {
+        selectGameByOffset(-1);
+      }
+    }
   };
 
   const formatParisTime = (utcStr) => {
@@ -956,12 +998,28 @@ export default function Home() {
 
         {mainTab === 'matchs' && !searchQuery && activeGame && (
           <div
+            onTouchStart={(e) => {
+              if (e.touches?.[0]) {
+                onSwipeStart(e.touches[0].clientX, e.touches[0].clientY);
+              }
+            }}
+            onTouchMove={(e) => {
+              if (e.touches?.[0]) {
+                onSwipeMove(e.touches[0].clientX, e.touches[0].clientY);
+              }
+            }}
+            onTouchEnd={onSwipeFinish}
+            onTouchCancel={onSwipeFinish}
             style={{
               background: `linear-gradient(90deg, ${homeColor}44 0%, #0f172a 50%, ${awayColor}44 100%)`,
               border: '1px solid #1e293b',
               borderRadius: 18,
               padding: 16,
               marginBottom: 14,
+              touchAction: 'pan-y',
+              transform: `translateX(${dragOffsetX}px)`,
+              transition: dragOffsetX === 0 ? 'transform 0.2s ease-out' : 'none',
+              userSelect: 'none',
             }}
           >
             <div
@@ -1261,7 +1319,7 @@ export default function Home() {
                   color: '#fbbf24',
                 }}
               >
-                Compo probable • vérifiée à {data?.checkedAt || '03:58'}
+                Compo probable • vérifiée à {data?.checkedAt || '04:28'}
               </div>
 
               <div
@@ -1598,28 +1656,4 @@ export default function Home() {
                     <strong style={{ color: '#f8fafc' }}>{st.seasonHitPct || 0} %</strong>
                     <span style={{ color: '#94a3b8' }}>saison</span>
                     <div
-                      style={{
-                        width: 44,
-                        height: 5,
-                        borderRadius: 999,
-                        background: '#1e293b',
-                        overflow: 'hidden',
-                      }}
-                    >
-                      <div
-                        style={{
-                          width: `${Math.min(100, st.seasonHitPct || 0)}%`,
-                          height: '100%',
-                          background: '#38bdf8',
-                        }}
-                      />
-                    </div>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-      </div>
-    </div>
-  );
-}
+                      
