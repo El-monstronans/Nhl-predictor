@@ -89,16 +89,18 @@ export default async function handler(req, res) {
 
     const topIds = new Set();
     for (const cat of ['points', 'goals', 'assists', 'shots']) {
-      for (const item of leaders[cat].slice(0, 8)) {
+      for (const item of leaders[cat].slice(0, 12)) {
         topIds.add(item.id);
       }
     }
 
-    const landingCache = new Map();
+    const logsCache = new Map();
     await Promise.all(
       Array.from(topIds).map(async (pid) => {
-        const pData = await safeFetchJson(`${BASE}/player/${pid}/landing`);
-        if (pData) landingCache.set(pid, pData);
+        const logData = await safeFetchJson(`${BASE}/player/${pid}/game-log/now`);
+        if (logData?.gameLog && logData.gameLog.length > 0) {
+          logsCache.set(pid, logData.gameLog);
+        }
       })
     );
 
@@ -114,13 +116,13 @@ export default async function handler(req, res) {
 
     for (const cat of ['points', 'goals', 'assists', 'shots']) {
       for (const item of leaders[cat]) {
-        const pData = landingCache.get(item.id);
-        if (pData?.last5Games) {
+        const logs = logsCache.get(item.id);
+        if (logs) {
           item.streaks = {
-            points: calcStreak(pData.last5Games, 'points'),
-            goals: calcStreak(pData.last5Games, 'goals'),
-            assists: calcStreak(pData.last5Games, 'assists'),
-            shots: calcStreak(pData.last5Games, 'shots'),
+            points: calcStreak(logs, 'points'),
+            goals: calcStreak(logs, 'goals'),
+            assists: calcStreak(logs, 'assists'),
+            shots: calcStreak(logs, 'shots'),
           };
         }
       }
@@ -302,22 +304,24 @@ export default async function handler(req, res) {
     const detailedPlayers = await Promise.all(
       targets.map(async (p) => {
         try {
-          const pData = landingCache.get(p.id) || (await safeFetchJson(`${BASE}/player/${p.id}/landing`));
+          const pData = await safeFetchJson(`${BASE}/player/${p.id}/landing`);
           if (!pData) return null;
 
-          const seasonId = String(pData.featuredStats?.season || '20262027');
-          const logData = await safeFetchJson(
-            `${BASE}/player/${p.id}/game-log/${seasonId}/2`
-          );
+          let allLogs = logsCache.get(p.id);
+          if (!allLogs) {
+            const seasonId = String(pData.featuredStats?.season || '20262027');
+            const logData = await safeFetchJson(
+              `${BASE}/player/${p.id}/game-log/${seasonId}/2`
+            );
+            allLogs =
+              logData?.gameLog && logData.gameLog.length > 0
+                ? logData.gameLog
+                : pData.last5Games || [];
+          }
 
           const m = teamMatchMap[p.teamAbbrev];
           const season = pData.featuredStats?.regularSeason?.subSeason || {};
           const gp = season.gamesPlayed || 1;
-
-          const allLogs =
-            logData?.gameLog && logData.gameLog.length > 0
-              ? logData.gameLog
-              : pData.last5Games || [];
 
           const last10Logs = allLogs.slice(0, 10);
           const last5Logs = allLogs.slice(0, 5);
@@ -528,6 +532,7 @@ export default async function handler(req, res) {
       });
     }
 
+    res.setHeader('Cache-Control', 'no-store, max-age=0');
     res.status(200).json({
       date: dayObj?.date || targetDate,
       checkedAt: new Date().toLocaleTimeString('fr-FR', {
