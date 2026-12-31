@@ -179,11 +179,13 @@ function ProbCircle({ prob }) {
 export default function Home() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [refreshingGame, setRefreshingGame] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
   const [selectedDate, setSelectedDate] = useState('now');
   const [selectedGameId, setSelectedGameId] = useState(null);
   const [teamFilter, setTeamFilter] = useState('ALL');
+  const [searchQuery, setSearchQuery] = useState('');
 
   const [mainTab, setMainTab] = useState('matchs');
   const [statType, setStatType] = useState('points');
@@ -212,9 +214,69 @@ export default function Home() {
     });
   };
 
-  const fetchData = async (dateStr = selectedDate, gameId = selectedGameId) => {
-    setLoading(true);
+  // Construction de la liste des 7 jours (3 jours avant -> aujourd'hui -> 3 jours après)
+  const dateTabs = useMemo(() => {
+    const todayStr = new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Paris' });
+    const [y, m, d] = todayStr.split('-').map(Number);
+    const baseUtc = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+
+    const gameCountMap = {};
+    if (data?.gameWeek) {
+      for (const item of data.gameWeek) {
+        gameCountMap[item.date] = item.numberOfGames;
+      }
+    }
+
+    const tabs = [];
+    for (let offset = -3; offset <= 3; offset++) {
+      const dt = new Date(baseUtc.getTime() + offset * 86400000);
+      const iso = dt.toISOString().slice(0, 10);
+      const dayShort = dt
+        .toLocaleDateString('fr-FR', { weekday: 'short', timeZone: 'UTC' })
+        .replace('.', '')
+        .toUpperCase();
+      const dayNum = dt.getUTCDate();
+      const fullLabel = dt.toLocaleDateString('fr-FR', {
+        weekday: 'long',
+        day: 'numeric',
+        month: 'long',
+        timeZone: 'UTC',
+      });
+
+      tabs.push({
+        iso,
+        offset,
+        isToday: offset === 0,
+        isPast: offset < 0,
+        topLabel: offset === 0 ? 'AUJ.' : `${dayShort} ${dayNum}`,
+        subLabel:
+          offset < 0
+            ? 'résultats'
+            : offset === 0
+            ? '• en cours'
+            : gameCountMap[iso] !== undefined
+            ? `${gameCountMap[iso]} m`
+            : 'matchs',
+        fullLabel,
+      });
+    }
+    return tabs;
+  }, [data?.gameWeek]);
+
+  const activeDateStr = useMemo(() => {
+    if (selectedDate !== 'now') return selectedDate;
+    return data?.date || dateTabs.find((t) => t.isToday)?.iso;
+  }, [selectedDate, data?.date, dateTabs]);
+
+  const activeDateTab = useMemo(() => {
+    return dateTabs.find((t) => t.iso === activeDateStr) || dateTabs[3];
+  }, [dateTabs, activeDateStr]);
+
+  const fetchData = async (dateStr = selectedDate, gameId = null, silent = false) => {
+    if (silent) setRefreshingGame(true);
+    else setLoading(true);
     setErrorMsg('');
+
     try {
       const params = new URLSearchParams();
       if (dateStr) params.set('date', dateStr);
@@ -230,31 +292,45 @@ export default function Home() {
       setErrorMsg(e.message || 'Impossible de charger les données NHL.');
     } finally {
       setLoading(false);
+      setRefreshingGame(false);
     }
   };
 
+  // Chargement quand on change de date
   useEffect(() => {
-    fetchData(selectedDate, selectedGameId);
-  }, [selectedDate, selectedGameId]);
+    fetchData(selectedDate, null, false);
+  }, [selectedDate]);
 
   const activeGame = useMemo(() => {
     if (!data?.games?.length) return null;
     return data.games.find((g) => g.id === selectedGameId) || data.games[0];
   }, [data, selectedGameId]);
 
+  // Synchronise automatiquement le défilement du carrousel quand un match est sélectionné
+  useEffect(() => {
+    if (!carouselRef.current || !data?.games?.length || !activeGame) return;
+    const idx = data.games.findIndex((g) => g.id === activeGame.id);
+    if (idx >= 0 && carouselRef.current.children[idx]) {
+      carouselRef.current.children[idx].scrollIntoView({
+        behavior: 'smooth',
+        inline: 'center',
+        block: 'nearest',
+      });
+    }
+  }, [activeGame?.id, data?.games]);
+
+  const handleSelectGame = (gameId) => {
+    setSelectedGameId(gameId);
+    setTeamFilter('ALL');
+    // Charge les joueurs de ce match en arrière-plan sans effacer la carte visuelle
+    fetchData(selectedDate, gameId, true);
+  };
+
   const selectGameByOffset = (dir) => {
     if (!data?.games?.length || !activeGame) return;
     const idx = data.games.findIndex((g) => g.id === activeGame.id);
     const nextIdx = (idx + dir + data.games.length) % data.games.length;
-    const nextGame = data.games[nextIdx];
-    setSelectedGameId(nextGame.id);
-    setTeamFilter('ALL');
-    if (carouselRef.current) {
-      const child = carouselRef.current.children[nextIdx];
-      if (child) {
-        child.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
-      }
-    }
+    handleSelectGame(data.games[nextIdx].id);
   };
 
   const formatParisTime = (utcStr) => {
@@ -293,7 +369,14 @@ export default function Home() {
     if (!data?.players) return [];
     let list = [...data.players];
 
-    if (mainTab === 'matchs' && activeGame) {
+    if (searchQuery.trim()) {
+      const q = searchQuery.trim().toLowerCase();
+      list = list.filter(
+        (p) =>
+          p.name.toLowerCase().includes(q) ||
+          p.team.toLowerCase().includes(q)
+      );
+    } else if (mainTab === 'matchs' && activeGame) {
       list = list.filter((p) => p.gameId === activeGame.id);
       if (teamFilter !== 'ALL') {
         list = list.filter((p) => p.team === teamFilter);
@@ -332,7 +415,19 @@ export default function Home() {
     });
 
     return list;
-  }, [data, mainTab, activeGame, teamFilter, favorites, posFilter, statType, modelMode, threshold, sortBy]);
+  }, [
+    data,
+    searchQuery,
+    mainTab,
+    activeGame,
+    teamFilter,
+    favorites,
+    posFilter,
+    statType,
+    modelMode,
+    threshold,
+    sortBy,
+  ]);
 
   const matchHighlights = useMemo(() => {
     if (!activeGame || !data?.players) return null;
@@ -387,6 +482,8 @@ export default function Home() {
       .filter((p) => p.team === targetTeamAbbrev)
       .sort((a, b) => (b.avgPpSec || 0) - (a.avgPpSec || 0));
 
+    if (!teamPlayers.length) return null;
+
     const pp1 = teamPlayers.slice(0, 5);
     const pp2 = teamPlayers.slice(5, 10);
 
@@ -428,6 +525,89 @@ export default function Home() {
       </Head>
 
       <div style={{ maxWidth: 540, margin: '0 auto', padding: '12px 14px' }}>
+        {/* En-tête : Palet + Décisifs NHL + Barre de recherche */}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+            marginBottom: 12,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div
+              style={{
+                width: 38,
+                height: 38,
+                borderRadius: 11,
+                background: '#0f172a',
+                border: '1px solid #1e293b',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
+              }}
+            >
+              <svg width="22" height="22" viewBox="0 0 32 32">
+                <ellipse cx="16" cy="12" rx="11" ry="4.5" fill="#38bdf8" />
+                <path d="M5 12 v8 c0 2.5 4.9 4.5 11 4.5 s11-2 11-4.5 v-8" fill="#0284c7" />
+              </svg>
+            </div>
+            <div>
+              <div style={{ fontWeight: 800, fontSize: 16, lineHeight: 1.15 }}>
+                Décisifs <span style={{ color: '#38bdf8' }}>NHL</span>
+              </div>
+              <div
+                style={{
+                  fontSize: 11,
+                  color: '#4ade80',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  marginTop: 2,
+                }}
+              >
+                <span>●</span>
+                <span>Stats en direct</span>
+              </div>
+            </div>
+          </div>
+
+          <div style={{ position: 'relative', flex: 1, maxWidth: 205 }}>
+            <span
+              style={{
+                position: 'absolute',
+                left: 10,
+                top: '50%',
+                transform: 'translateY(-50%)',
+                fontSize: 13,
+                color: '#64748b',
+              }}
+            >
+              🔍
+            </span>
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Chercher un joueur..."
+              style={{
+                width: '100%',
+                boxSizing: 'border-box',
+                background: '#0f172a',
+                border: '1px solid #1e293b',
+                borderRadius: 11,
+                padding: '8px 10px 8px 30px',
+                color: '#f8fafc',
+                fontSize: 12.5,
+                outline: 'none',
+              }}
+            />
+          </div>
+        </div>
+
+        {/* Navigation principale */}
         <div
           style={{
             display: 'flex',
@@ -435,7 +615,8 @@ export default function Home() {
             gap: 6,
             overflowX: 'auto',
             paddingBottom: 6,
-            marginBottom: 4,
+            marginBottom: 8,
+            scrollbarWidth: 'none',
           }}
         >
           {[
@@ -468,25 +649,24 @@ export default function Home() {
           })}
         </div>
 
-        {data?.games && (
-          <div style={{ fontSize: 12, color: '#94a3b8', marginBottom: 10, paddingLeft: 2 }}>
-            {data.games.length} matchs • {finishedCount} terminés • heure de Paris
-          </div>
-        )}
-
+        {/* Onglets de statistique : Tirs cadrés / Décisif / Buteur / Passeur */}
         <div
           style={{
             display: 'grid',
             gridTemplateColumns: 'repeat(4, 1fr)',
             gap: 6,
-            marginBottom: 8,
+            background: '#0f172a',
+            padding: 4,
+            borderRadius: 12,
+            border: '1px solid #1e293b',
+            marginBottom: 10,
           }}
         >
           {[
+            { id: 'shots', label: 'Tirs cadrés' },
             { id: 'points', label: 'Décisif' },
             { id: 'goals', label: 'Buteur' },
             { id: 'assists', label: 'Passeur' },
-            { id: 'shots', label: 'Tirs cadrés' },
           ].map((s) => {
             const active = statType === s.id;
             return (
@@ -494,13 +674,15 @@ export default function Home() {
                 key={s.id}
                 onClick={() => setStatType(s.id)}
                 style={{
-                  padding: '7px 4px',
-                  borderRadius: 10,
-                  border: active ? '1px solid #38bdf8' : '1px solid #1e293b',
-                  background: active ? 'rgba(56,189,248,0.14)' : '#0f172a',
-                  color: active ? '#38bdf8' : '#94a3b8',
-                  fontWeight: 700,
-                  fontSize: 12,
+                  padding: '8px 4px',
+                  borderRadius: 9,
+                  border: 'none',
+                  background: active
+                    ? 'linear-gradient(135deg, #38bdf8, #0284c7)'
+                    : 'transparent',
+                  color: active ? '#04121d' : '#94a3b8',
+                  fontWeight: 800,
+                  fontSize: 12.5,
                   cursor: 'pointer',
                 }}
               >
@@ -510,6 +692,80 @@ export default function Home() {
           })}
         </div>
 
+        {/* Barre horizontale des dates (DIM 27 | LUN 28 | MAR 29 | AUJ. | JEU 31) */}
+        <div
+          style={{
+            display: 'flex',
+            gap: 7,
+            overflowX: 'auto',
+            paddingBottom: 6,
+            marginBottom: 10,
+            scrollbarWidth: 'none',
+          }}
+        >
+          {dateTabs.map((dt) => {
+            const isSel = dt.iso === activeDateStr;
+            return (
+              <button
+                key={dt.iso}
+                onClick={() => {
+                  setSelectedDate(dt.isToday ? 'now' : dt.iso);
+                  setSelectedGameId(null);
+                  setTeamFilter('ALL');
+                }}
+                style={{
+                  padding: '8px 13px',
+                  borderRadius: 12,
+                  border: isSel ? '1.5px solid #38bdf8' : '1px solid #1e293b',
+                  background: isSel ? '#111c33' : '#0f172a',
+                  color: '#f8fafc',
+                  cursor: 'pointer',
+                  flexShrink: 0,
+                  textAlign: 'center',
+                  minWidth: 82,
+                }}
+              >
+                <div
+                  style={{
+                    fontWeight: 800,
+                    fontSize: 12.5,
+                    color: dt.isToday ? '#38bdf8' : '#f8fafc',
+                  }}
+                >
+                  {dt.topLabel}
+                </div>
+                <div
+                  style={{
+                    fontSize: 11,
+                    marginTop: 2,
+                    color: dt.isToday ? '#f87171' : '#94a3b8',
+                    fontWeight: dt.isToday ? 700 : 500,
+                  }}
+                >
+                  {dt.subLabel}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Titre du jour sélectionné + résumé */}
+        <div style={{ marginBottom: 10, paddingLeft: 2 }}>
+          <div style={{ fontWeight: 800, fontSize: 17, color: '#f8fafc' }}>
+            {activeDateTab?.isToday
+              ? "Matchs d'aujourd'hui"
+              : activeDateTab?.isPast
+              ? `Résultats du ${activeDateTab.fullLabel}`
+              : `Matchs du ${activeDateTab?.fullLabel || ''}`}
+          </div>
+          {data?.games && (
+            <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 2 }}>
+              {data.games.length} matchs • {finishedCount} terminés • heure de Paris
+            </div>
+          )}
+        </div>
+
+        {/* Paliers 1+ / 2+ / 3+ / 4+ */}
         <div
           style={{
             display: 'grid',
@@ -547,6 +803,7 @@ export default function Home() {
           })}
         </div>
 
+        {/* 3 menus déroulants : Poste | Modèle | Tri */}
         <div
           style={{
             display: 'grid',
@@ -610,7 +867,8 @@ export default function Home() {
           </select>
         </div>
 
-        {mainTab === 'matchs' && data?.games?.length > 0 && (
+        {/* Carrousel horizontal des matchs synchronisé */}
+        {mainTab === 'matchs' && !searchQuery && data?.games?.length > 0 && (
           <div style={{ position: 'relative', marginBottom: 12 }}>
             <button
               onClick={() => selectGameByOffset(-1)}
@@ -624,7 +882,7 @@ export default function Home() {
                 width: 32,
                 height: 32,
                 borderRadius: '50%',
-                background: 'rgba(15,23,42,0.92)',
+                background: 'rgba(15,23,42,0.94)',
                 border: '1px solid #334155',
                 color: '#f8fafc',
                 fontWeight: 800,
@@ -640,7 +898,7 @@ export default function Home() {
                 display: 'flex',
                 gap: 8,
                 overflowX: 'auto',
-                padding: '2px 26px',
+                padding: '2px 28px',
                 scrollbarWidth: 'none',
               }}
             >
@@ -650,10 +908,7 @@ export default function Home() {
                 return (
                   <button
                     key={g.id}
-                    onClick={() => {
-                      setSelectedGameId(g.id);
-                      setTeamFilter('ALL');
-                    }}
+                    onClick={() => handleSelectGame(g.id)}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
@@ -697,7 +952,7 @@ export default function Home() {
                 width: 32,
                 height: 32,
                 borderRadius: '50%',
-                background: 'rgba(15,23,42,0.92)',
+                background: 'rgba(15,23,42,0.94)',
                 border: '1px solid #334155',
                 color: '#f8fafc',
                 fontWeight: 800,
@@ -709,7 +964,8 @@ export default function Home() {
           </div>
         )}
 
-        {mainTab === 'matchs' && activeGame && (
+        {/* Grande carte visuelle du match sélectionné */}
+        {mainTab === 'matchs' && !searchQuery && activeGame && (
           <div
             style={{
               background: `linear-gradient(90deg, ${homeColor}44 0%, #0f172a 50%, ${awayColor}44 100%)`,
@@ -980,7 +1236,8 @@ export default function Home() {
           </div>
         )}
 
-        {!loading && teamOverview && (
+        {/* Encadré Composition & Power Play de l'équipe */}
+        {!loading && !searchQuery && teamOverview && (
           <div
             style={{
               background: '#0f172a',
@@ -1016,7 +1273,7 @@ export default function Home() {
                   color: '#fbbf24',
                 }}
               >
-                Compo probable • vérifiée à {data?.checkedAt || '03:30'}
+                Compo probable • vérifiée à {data?.checkedAt || '03:40'}
               </div>
 
               <div
@@ -1129,9 +1386,9 @@ export default function Home() {
           </div>
         )}
 
-        {loading && (
-          <div style={{ textAlign: 'center', padding: 40, color: '#94a3b8', fontSize: 14 }}>
-            Analyse des statistiques NHL en cours...
+        {(loading || refreshingGame) && (
+          <div style={{ textAlign: 'center', padding: 24, color: '#94a3b8', fontSize: 13.5 }}>
+            Chargement des joueurs du match...
           </div>
         )}
 
@@ -1152,6 +1409,7 @@ export default function Home() {
         )}
 
         {!loading &&
+          !refreshingGame &&
           filteredPlayers.map((p) => {
             const st = p.stats?.[statType] || {};
             const prob =
@@ -1372,8 +1630,3 @@ export default function Home() {
                 </div>
               </div>
             );
-          })}
-      </div>
-    </div>
-  );
-}
