@@ -851,9 +851,28 @@ export default function Home() {
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                   {teamOverview.pp1.map((pl) => (
-                    <span key={pl.id} style={{ background: '#162032', border: '1px solid #26354d', borderRadius: 999, padding: '4px 10px', fontSize: 12, color: '#e2e8f0' }}>
-                      <strong style={{ color: '#38bdf8' }}>{pl.number}</strong> {pl.lastName || pl.name} <span style={{ color: '#64748b', fontSize: 11 }}>{pl.avgPpFormatted}</span>
-                    </span>
+                    <button
+                      key={pl.id}
+                      type="button"
+                      onClick={() => setSelectedPlayer(pl)}
+                      style={{
+                        background: '#162032',
+                        border: '1px solid #26354d',
+                        borderRadius: 999,
+                        padding: '5px 10px',
+                        fontSize: 12,
+                        color: '#e2e8f0',
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 4,
+                      }}
+                    >
+                      <strong style={{ color: '#38bdf8' }}>{pl.number}</strong>
+                      <span>{pl.lastName || pl.name}</span>
+                      <span style={{ color: '#64748b', fontSize: 11 }}>{pl.avgPpFormatted}</span>
+                      <span style={{ color: '#64748b', fontSize: 11 }}>›</span>
+                    </button>
                   ))}
                 </div>
               </div>
@@ -866,9 +885,28 @@ export default function Home() {
                   </div>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                     {teamOverview.pp2.map((pl) => (
-                      <span key={pl.id} style={{ background: '#162032', border: '1px solid #26354d', borderRadius: 999, padding: '4px 10px', fontSize: 12, color: '#e2e8f0' }}>
-                        <strong style={{ color: '#38bdf8' }}>{pl.number}</strong> {pl.lastName || pl.name} <span style={{ color: '#64748b', fontSize: 11 }}>{pl.avgPpFormatted}</span>
-                      </span>
+                      <button
+                        key={pl.id}
+                        type="button"
+                        onClick={() => setSelectedPlayer(pl)}
+                        style={{
+                          background: '#162032',
+                          border: '1px solid #26354d',
+                          borderRadius: 999,
+                          padding: '5px 10px',
+                          fontSize: 12,
+                          color: '#e2e8f0',
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 4,
+                        }}
+                      >
+                        <strong style={{ color: '#38bdf8' }}>{pl.number}</strong>
+                        <span>{pl.lastName || pl.name}</span>
+                        <span style={{ color: '#64748b', fontSize: 11 }}>{pl.avgPpFormatted}</span>
+                        <span style={{ color: '#64748b', fontSize: 11 }}>›</span>
+                      </button>
                     ))}
                   </div>
                 </div>
