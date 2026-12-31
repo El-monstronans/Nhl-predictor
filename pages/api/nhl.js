@@ -50,15 +50,29 @@ export default async function handler(req, res) {
   });
   const resolvedDate = dateParam === 'now' ? parisToday : dateParam;
 
+  const [ry, rm, rd] = resolvedDate.split('-').map(Number);
+  const yesterdayDate = new Date(Date.UTC(ry, rm - 1, rd - 1))
+    .toISOString()
+    .slice(0, 10);
+
   try {
-    const [schedData, standData, ptsData, goalsData, assistsData, shotsData] = await Promise.all([
-      safeFetchJson(`${BASE}/schedule/${resolvedDate}`),
-      safeFetchJson(`${BASE}/standings/now`),
-      safeFetchJson(`${BASE}/skater-stats-leaders/current?categories=points&limit=35`),
-      safeFetchJson(`${BASE}/skater-stats-leaders/current?categories=goals&limit=35`),
-      safeFetchJson(`${BASE}/skater-stats-leaders/current?categories=assists&limit=35`),
-      safeFetchJson(`${BASE}/skater-stats-leaders/current?categories=shotsOnGoal&limit=35`),
-    ]);
+    const [schedData, yesterdayData, standData, ptsData, goalsData, assistsData, shotsData] =
+      await Promise.all([
+        safeFetchJson(`${BASE}/schedule/${resolvedDate}`),
+        safeFetchJson(`${BASE}/schedule/${yesterdayDate}`),
+        safeFetchJson(`${BASE}/standings/now`),
+        safeFetchJson(`${BASE}/skater-stats-leaders/current?categories=points&limit=35`),
+        safeFetchJson(`${BASE}/skater-stats-leaders/current?categories=goals&limit=35`),
+        safeFetchJson(`${BASE}/skater-stats-leaders/current?categories=assists&limit=35`),
+        safeFetchJson(`${BASE}/skater-stats-leaders/current?categories=shotsOnGoal&limit=35`),
+      ]);
+
+    const b2bTeams = new Set();
+    const yDayObj = (yesterdayData?.gameWeek || []).find((d) => d.date === yesterdayDate);
+    for (const yg of yDayObj?.games || []) {
+      if (yg.homeTeam?.abbrev) b2bTeams.add(yg.homeTeam.abbrev);
+      if (yg.awayTeam?.abbrev) b2bTeams.add(yg.awayTeam.abbrev);
+    }
 
     const formatLeaderList = (arr) =>
       (arr || []).map((item, idx) => {
@@ -145,6 +159,7 @@ export default async function handler(req, res) {
 
     const teamsGA = {};
     const teamsGF = {};
+    const teamSplits = {};
     const teamListGA = [];
     let totalGA = 0;
 
@@ -153,8 +168,20 @@ export default async function handler(req, res) {
       if (abbrev && t.gamesPlayed > 0) {
         const gaPerGame = Number((t.goalAgainst / t.gamesPlayed).toFixed(2));
         const gfPerGame = Number((t.goalFor / t.gamesPlayed).toFixed(2));
+        const homeGp = (t.homeWins || 0) + (t.homeLosses || 0) + (t.homeOtLosses || 0) || 1;
+        const roadGp = (t.roadWins || 0) + (t.roadLosses || 0) + (t.roadOtLosses || 0) || 1;
+
         teamsGA[abbrev] = gaPerGame;
         teamsGF[abbrev] = gfPerGame;
+        teamSplits[abbrev] = {
+          record: `${t.wins}-${t.losses}-${t.otLosses}`,
+          homeRecord: `${t.homeWins}-${t.homeLosses}-${t.homeOtLosses}`,
+          roadRecord: `${t.roadWins}-${t.roadLosses}-${t.roadOtLosses}`,
+          homeGFG: Number(((t.homeGoalsFor ?? t.goalFor) / homeGp).toFixed(2)),
+          homeGAG: Number(((t.homeGoalsAgainst ?? t.goalAgainst) / homeGp).toFixed(2)),
+          roadGFG: Number(((t.roadGoalsFor ?? t.goalFor) / roadGp).toFixed(2)),
+          roadGAG: Number(((t.roadGoalsAgainst ?? t.goalAgainst) / roadGp).toFixed(2)),
+        };
         teamListGA.push({ abbrev, gaPerGame });
         totalGA += gaPerGame;
       }
@@ -169,43 +196,224 @@ export default async function handler(req, res) {
     const countTeams = teamListGA.length;
     const leagueAvgGA = countTeams > 0 ? totalGA / countTeams : 3.05;
 
+    const allTeamAbbrevs = new Set();
+    for (const g of rawGames) {
+      if (g.homeTeam?.abbrev) allTeamAbbrevs.add(g.homeTeam.abbrev);
+      if (g.awayTeam?.abbrev) allTeamAbbrevs.add(g.awayTeam.abbrev);
+    }
+
+    const clubStatsCache = {};
+    await Promise.all(
+      Array.from(allTeamAbbrevs).map(async (abbrev) => {
+        const cData = await safeFetchJson(`${BASE}/club-stats/${abbrev}/now`);
+        if (cData) clubStatsCache[abbrev] = cData;
+      })
+    );
+
+        const buildGoalieInfo = (abbrev, isB2B) => {
+      const goalies = [...(clubStatsCache[abbrev]?.goalies || [])]
+        .filter((gl) => (gl.gamesPlayed || 0) > 0)
+        .sort(
+          (a, b) =>
+            (b.gamesStarted || b.gamesPlayed || 0) - (a.gamesStarted || a.gamesPlayed || 0)
+        );
+      if (!goalies.length) {
+        return { name: 'À confirmer', savePctg: 0.903, gaa: 2.95, role: 'Titulaire', isBackup: false };
+      }
+      const isBackup = isB2B && goalies.length > 1;
+      const g = isBackup ? goalies[1] : goalies[0];
+      return {
+        name: `${g.firstName?.default || ''} ${g.lastName?.default || ''}`.trim(),
+        savePctg: Number((g.savePctg || 0.903).toFixed(3)),
+        gaa: Number((g.goalsAgainstAverage || 2.95).toFixed(2)),
+        gamesPlayed: g.gamesPlayed || 0,
+        wins: g.wins || 0,
+        role: isBackup ? 'Remplaçant (B2B)' : 'Titulaire probable',
+        isBackup,
+      };
+    };
+
+    const buildTop3Uniform = (abbrev) => {
+      const skaters = [...(clubStatsCache[abbrev]?.skaters || [])]
+        .filter((s) => (s.gamesPlayed || 0) > 0)
+        .sort((a, b) => (b.points || 0) - (a.points || 0) || (b.goals || 0) - (a.goals || 0))
+        .slice(0, 3);
+      return skaters.map((s) => {
+        const gp = s.gamesPlayed || 1;
+        return {
+          id: s.playerId,
+          name: `${s.firstName?.default || ''} ${s.lastName?.default || ''}`.trim(),
+          position: s.positionCode || 'C',
+          goals: s.goals || 0,
+          assists: s.assists || 0,
+          points: s.points || 0,
+          shotsPerGame: Number(((s.shots || 0) / gp).toFixed(2)),
+        };
+      });
+    };
+
     const games = rawGames.map((g) => {
       const home = g.homeTeam?.abbrev;
       const away = g.awayTeam?.abbrev;
+      const homeB2B = b2bTeams.has(home);
+      const awayB2B = b2bTeams.has(away);
 
-      const homeGF = teamsGF[home] || 3.05;
-      const awayGF = teamsGF[away] || 3.05;
-      const homeGA = teamsGA[home] || leagueAvgGA;
-      const awayGA = teamsGA[away] || leagueAvgGA;
+      const homeGoalie = buildGoalieInfo(home, homeB2B);
+      const awayGoalie = buildGoalieInfo(away, awayB2B);
 
-      const expHome = ((homeGF + awayGA) / 2) * 1.05;
-      const expAway = ((awayGF + homeGA) / 2) * 0.96;
+      const hSplit = teamSplits[home] || {};
+      const aSplit = teamSplits[away] || {};
+
+      const homeGF = hSplit.homeGFG || teamsGF[home] || 3.05;
+      const awayGF = aSplit.roadGFG || teamsGF[away] || 3.05;
+      const homeGA = hSplit.homeGAG || teamsGA[home] || leagueAvgGA;
+      const awayGA = aSplit.roadGAG || teamsGA[away] || leagueAvgGA;
+
+      const awayGoalieFactor = (1 - awayGoalie.savePctg) / (1 - 0.903);
+      const homeGoalieFactor = (1 - homeGoalie.savePctg) / (1 - 0.903);
+      const homeFatigue = homeB2B ? 0.95 : 1.0;
+      const awayFatigue = awayB2B ? 0.91 : 1.0;
+
+      const expHome = Math.max(
+        1.35,
+        Math.min(5.2, ((homeGF + awayGA) / 2) * 1.05 * (0.7 + 0.3 * awayGoalieFactor) * homeFatigue)
+      );
+      const expAway = Math.max(
+        1.35,
+        Math.min(5.2, ((awayGF + homeGA) / 2) * 0.95 * (0.7 + 0.3 * homeGoalieFactor) * awayFatigue)
+      );
 
       let pHome = 0;
       let pDraw = 0;
       let pAway = 0;
+      let pHomePL = 0;
+      let pAwayPL = 0;
+      const exactScores = [];
       const fact = [1, 1, 2, 6, 24, 120, 720, 5040, 40320];
+
       for (let i = 0; i <= 8; i++) {
         const pi = (Math.pow(expHome, i) * Math.exp(-expHome)) / fact[i];
         for (let j = 0; j <= 8; j++) {
           const pj = (Math.pow(expAway, j) * Math.exp(-expAway)) / fact[j];
-          if (i > j) pHome += pi * pj;
-          else if (i === j) pDraw += pi * pj;
-          else pAway += pi * pj;
+          const p = pi * pj;
+          if (i > j) pHome += p;
+          else if (i === j) pDraw += p;
+          else pAway += p;
+
+          if (i - j >= 2) pHomePL += p;
+          if (j - i >= 2) pAwayPL += p;
+          exactScores.push({ score: `${i}-${j}`, prob: p });
         }
       }
+
+      exactScores.sort((a, b) => b.prob - a.prob);
       const sumP = pHome + pDraw + pAway || 1;
+      const nHome60 = pHome / sumP;
+      const nDraw60 = pDraw / sumP;
+      const nAway60 = pAway / sumP;
+
+      const otShareHome = expHome / (expHome + expAway);
+      const pHomeML = nHome60 + nDraw60 * otShareHome;
+      const pAwayML = nAway60 + nDraw60 * (1 - otShareHome);
+
+      const favSide = pHomeML >= pAwayML ? 'HOME' : 'AWAY';
+      const favTeam = favSide === 'HOME' ? home : away;
+      const favProb = Math.round(Math.max(pHomeML, pAwayML) * 100);
+      const favB2B = favSide === 'HOME' ? homeB2B : awayB2B;
+      const dogB2B = favSide === 'HOME' ? awayB2B : homeB2B;
+      const favGoalie = favSide === 'HOME' ? homeGoalie : awayGoalie;
+      const dogGoalie = favSide === 'HOME' ? awayGoalie : homeGoalie;
+      const svDiff = Number((favGoalie.savePctg - dogGoalie.savePctg).toFixed(3));
+
+      const warnings = [];
+      const strengths = [];
+      let score = 0;
+
+      if (favProb >= 60) {
+        score += 2;
+        strengths.push(`Favori net (${favProb}% ≥ 60%)`);
+      } else if (favProb < 58) {
+        score -= 2;
+        warnings.push(`Équilibre / Pile ou face (${favProb}% < 58%)`);
+      }
+
+      if (favB2B && favSide === 'AWAY') {
+        score -= 2;
+        warnings.push(`${favTeam} en Back-to-Back à l'extérieur`);
+      } else if (favB2B) {
+        score -= 1;
+        warnings.push(`${favTeam} en Back-to-Back à domicile`);
+      } else if (dogB2B) {
+        score += 1;
+        strengths.push(`Adversaire en Back-to-Back`);
+      }
+
+      if (favGoalie.savePctg >= 0.91 && dogGoalie.savePctg <= 0.895) {
+        score += 2;
+        strengths.push(`Duel gardiens favorable (${favGoalie.savePctg.toFixed(3)} vs ${dogGoalie.savePctg.toFixed(3)})`);
+      } else if (svDiff >= 0.012) {
+        score += 1;
+        strengths.push(`Avantage SV% gardien (+${svDiff.toFixed(3)})`);
+      } else if (favGoalie.savePctg < 0.895) {
+        score -= 1;
+        warnings.push(`Gardien favori sous .895 SV% (${favGoalie.savePctg.toFixed(3)})`);
+      }
+
+      const isReliable = favProb >= 60 && !(favB2B && favSide === 'AWAY') && score >= 2;
+
       const odds = {
-        home: Number((1 / (pHome / sumP)).toFixed(2)),
-        draw: Number((1 / (pDraw / sumP)).toFixed(2)),
-        away: Number((1 / (pAway / sumP)).toFixed(2)),
+        home: Number((1 / nHome60).toFixed(2)),
+        draw: Number((1 / nDraw60).toFixed(2)),
+        away: Number((1 / nAway60).toFixed(2)),
       };
 
       return {
         id: g.id,
         startTimeUTC: g.startTimeUTC,
+        venue: g.venue?.default || '',
         gameState: g.gameState,
         odds,
+        analysis: {
+          isReliable,
+          reliabilityScore: score,
+          favSide,
+          favTeam,
+          favProb,
+          strengths,
+          warnings,
+          xGHome: Number(expHome.toFixed(2)),
+          xGAway: Number(expAway.toFixed(2)),
+          periods: [
+            { label: 'P1', home: Number((expHome * 0.29).toFixed(2)), away: Number((expAway * 0.29).toFixed(2)) },
+            { label: 'P2', home: Number((expHome * 0.35).toFixed(2)), away: Number((expAway * 0.35).toFixed(2)) },
+            { label: 'P3', home: Number((expHome * 0.36).toFixed(2)), away: Number((expAway * 0.36).toFixed(2)) },
+          ],
+          topScores: exactScores.slice(0, 4).map((s) => ({
+            score: s.score,
+            prob: Number((s.prob * 100).toFixed(1)),
+          })),
+          markets: {
+            probHome60: Math.round(nHome60 * 100),
+            probDraw60: Math.round(nDraw60 * 100),
+            probAway60: Math.round(nAway60 * 100),
+            homeML: Number((1 / pHomeML).toFixed(2)),
+            awayML: Number((1 / pAwayML).toFixed(2)),
+            probHomeML: Math.round(pHomeML * 100),
+            probAwayML: Math.round(pAwayML * 100),
+            homePL: Number((1 / Math.max(0.02, pHomePL)).toFixed(2)),
+            awayPL: Number((1 / Math.max(0.02, pAwayPL)).toFixed(2)),
+            probHomePL: Math.round(pHomePL * 100),
+            probAwayPL: Math.round(pAwayPL * 100),
+          },
+          homeSplits: hSplit,
+          awaySplits: aSplit,
+          homeB2B,
+          awayB2B,
+          homeGoalie,
+          awayGoalie,
+          homeTop3: buildTop3Uniform(home),
+          awayTop3: buildTop3Uniform(away),
+        },
         home: {
           abbrev: home,
           name:
@@ -213,7 +421,7 @@ export default async function handler(req, res) {
             home,
           score: g.homeTeam?.score ?? null,
           sog: g.homeTeam?.sog ?? null,
-          gaPerGame: Number(homeGA.toFixed(2)),
+          gaPerGame: Number((teamsGA[home] || leagueAvgGA).toFixed(2)),
           gaRank: teamsGARank[home] || 16,
         },
         away: {
@@ -223,7 +431,7 @@ export default async function handler(req, res) {
             away,
           score: g.awayTeam?.score ?? null,
           sog: g.awayTeam?.sog ?? null,
-          gaPerGame: Number(awayGA.toFixed(2)),
+          gaPerGame: Number((teamsGA[away] || leagueAvgGA).toFixed(2)),
           gaRank: teamsGARank[away] || 16,
         },
       };
@@ -256,11 +464,8 @@ export default async function handler(req, res) {
     }
 
     const activeGame = games.find((g) => g.id === selectedGameId) || games[0];
-
-    const [homeStats, awayStats] = await Promise.all([
-      safeFetchJson(`${BASE}/club-stats/${activeGame.home.abbrev}/now`),
-      safeFetchJson(`${BASE}/club-stats/${activeGame.away.abbrev}/now`),
-    ]);
+    const homeStats = clubStatsCache[activeGame.home.abbrev];
+    const awayStats = clubStatsCache[activeGame.away.abbrev];
 
     const pickTopSkaters = (clubObj, teamAbbrev, count) => {
       const skaters = clubObj?.skaters || [];
