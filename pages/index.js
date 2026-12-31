@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import Head from 'next/head';
-
+ 
 const TEAM_COLORS = {
   ANA: { primary: '#F47A38', secondary: '#B9975B' },
   BOS: { primary: '#FFB81C', secondary: '#111111' },
