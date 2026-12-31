@@ -14,6 +14,20 @@ export default async function handler(req, res) {
     return Math.max(0, Math.min(0.99, 1 - sum));
   };
 
+  const toiToSeconds = (toiStr) => {
+    if (!toiStr || typeof toiStr !== 'string') return 0;
+    const parts = toiStr.split(':').map(Number);
+    if (parts.length !== 2 || isNaN(parts[0]) || isNaN(parts[1])) return 0;
+    return parts[0] * 60 + parts[1];
+  };
+
+  const secondsToToi = (sec) => {
+    const abs = Math.round(Math.abs(sec));
+    const m = Math.floor(abs / 60);
+    const s = abs % 60;
+    return `${m}:${String(s).padStart(2, '0')}`;
+  };
+
   try {
     const schedRes = await fetch(`${BASE}/schedule/${dateParam}`);
     const schedData = await schedRes.json();
@@ -34,18 +48,26 @@ export default async function handler(req, res) {
     const standRes = await fetch(`${BASE}/standings/now`);
     const standData = await standRes.json();
     const teamsGA = {};
+    const teamListGA = [];
     let totalGA = 0;
-    let countTeams = 0;
 
     for (const t of standData.standings || []) {
       const abbrev = t.teamAbbrev?.default;
       if (abbrev && t.gamesPlayed > 0) {
         const gaPerGame = Number((t.goalAgainst / t.gamesPlayed).toFixed(2));
         teamsGA[abbrev] = gaPerGame;
+        teamListGA.push({ abbrev, gaPerGame });
         totalGA += gaPerGame;
-        countTeams++;
       }
     }
+
+    teamListGA.sort((a, b) => a.gaPerGame - b.gaPerGame);
+    const teamsGARank = {};
+    teamListGA.forEach((item, idx) => {
+      teamsGARank[item.abbrev] = idx + 1;
+    });
+
+    const countTeams = teamListGA.length;
     const leagueAvgGA = countTeams > 0 ? totalGA / countTeams : 3.05;
 
     const games = rawGames.map((g) => {
@@ -62,6 +84,7 @@ export default async function handler(req, res) {
             home,
           score: g.homeTeam?.score ?? null,
           gaPerGame: teamsGA[home] || Number(leagueAvgGA.toFixed(2)),
+          gaRank: teamsGARank[home] || 16,
         },
         away: {
           abbrev: away,
@@ -70,6 +93,7 @@ export default async function handler(req, res) {
             away,
           score: g.awayTeam?.score ?? null,
           gaPerGame: teamsGA[away] || Number(leagueAvgGA.toFixed(2)),
+          gaRank: teamsGARank[away] || 16,
         },
       };
     });
@@ -98,8 +122,8 @@ export default async function handler(req, res) {
     }
 
     const [ptsRes, goalsRes] = await Promise.all([
-      fetch(`${BASE}/skater-stats-leaders/current?categories=points&limit=100`),
-      fetch(`${BASE}/skater-stats-leaders/current?categories=goals&limit=60`),
+      fetch(`${BASE}/skater-stats-leaders/current?categories=points&limit=180`),
+      fetch(`${BASE}/skater-stats-leaders/current?categories=goals&limit=120`),
     ]);
     const ptsData = await ptsRes.json();
     const goalsData = await goalsRes.json();
@@ -116,76 +140,150 @@ export default async function handler(req, res) {
 
     const matchPlayers = allPlaying
       .filter((p) => teamMatchMap[p.teamAbbrev].gameId === activeGameId)
-      .slice(0, 22);
+      .slice(0, 32);
     const otherPlayers = allPlaying
       .filter((p) => teamMatchMap[p.teamAbbrev].gameId !== activeGameId)
-      .slice(0, 14);
+      .slice(0, 18);
 
     const targets = [...matchPlayers, ...otherPlayers];
 
     const detailedPlayers = await Promise.all(
       targets.map(async (p) => {
         try {
-          const pRes = await fetch(`${BASE}/player/${p.id}/landing`);
+          const [pRes, logRes] = await Promise.all([
+            fetch(`${BASE}/player/${p.id}/landing`),
+            fetch(`${BASE}/player/${p.id}/game-log/now`),
+          ]);
           const pData = await pRes.json();
+          const logData = logRes.ok ? await logRes.json() : { gameLog: [] };
 
           const m = teamMatchMap[p.teamAbbrev];
           const season = pData.featuredStats?.regularSeason?.subSeason || {};
           const gp = season.gamesPlayed || 1;
-          const last5 = (pData.last5Games || []).slice().reverse();
+
+          const allLogs =
+            logData.gameLog && logData.gameLog.length > 0
+              ? logData.gameLog
+              : pData.last5Games || [];
+
+          const last10Logs = allLogs.slice(0, 10);
+          const last5Logs = allLogs.slice(0, 5);
+          const last4Logs = allLogs.slice(0, 4);
+
+          const seasonAvgToiSec = toiToSeconds(season.avgToi);
+          const recentToiSecs = last5Logs
+            .map((g) => toiToSeconds(g.toi))
+            .filter((s) => s > 0);
+          const recentAvgToiSec =
+            recentToiSecs.length > 0
+              ? recentToiSecs.reduce((a, b) => a + b, 0) / recentToiSecs.length
+              : seasonAvgToiSec;
+
+          const toiDiffSec =
+            seasonAvgToiSec > 0 && recentAvgToiSec > 0
+              ? Math.round(recentAvgToiSec - seasonAvgToiSec)
+              : 0;
+
+          let toiDiff = null;
+          if (Math.abs(toiDiffSec) >= 20) {
+            const sign = toiDiffSec > 0 ? '+' : '-';
+            toiDiff = `${sign}${secondsToToi(toiDiffSec)}`;
+          }
+
+          const ppSecs4 = last4Logs.map((g) => toiToSeconds(g.powerPlayToi));
+          const avgPpSec =
+            ppSecs4.length > 0
+              ? Math.round(ppSecs4.reduce((a, b) => a + b, 0) / ppSecs4.length)
+              : 0;
+
           const oppGA = teamsGA[m.opponent] || leagueAvgGA;
           const oppFactor = oppGA / leagueAvgGA;
           const homeFactor = m.isHome ? 1.04 : 0.97;
 
           const buildStatModel = (key, seasonTotal) => {
             const seasonAvg = (seasonTotal || 0) / gp;
-            const lastVals = last5.map((g) => g[key] || 0);
-            const lastAvg =
-              lastVals.length > 0
-                ? lastVals.reduce((a, b) => a + b, 0) / lastVals.length
+            const last10Chrono = last10Logs
+              .slice()
+              .reverse()
+              .map((g) => g[key] || 0);
+            const last5Recent = last5Logs.map((g) => g[key] || 0);
+
+            const last5Avg =
+              last5Recent.length > 0
+                ? last5Recent.reduce((a, b) => a + b, 0) / last5Recent.length
                 : seasonAvg;
 
-            const lambda = Math.max(
+            const lambdaSeason = Math.max(
               0.05,
-              (0.6 * seasonAvg + 0.4 * lastAvg) * oppFactor * homeFactor
+              seasonAvg * oppFactor * homeFactor
+            );
+            const lambdaCombined = Math.max(
+              0.05,
+              (0.6 * seasonAvg + 0.4 * last5Avg) * oppFactor * homeFactor
+            );
+            const lambdaForm = Math.max(
+              0.05,
+              last5Avg * oppFactor * homeFactor
             );
 
-            const seasonEstPct = Math.round(poissonAtLeast(seasonAvg, 1) * 100);
+            const seasonHitPct =
+              allLogs.length > 0
+                ? Math.round(
+                    (allLogs.filter((g) => (g[key] || 0) >= 1).length /
+                      allLogs.length) *
+                      100
+                  )
+                : Math.round(poissonAtLeast(seasonAvg, 1) * 100);
 
             let streak = 0;
-            for (const g of pData.last5Games || []) {
+            for (const g of allLogs) {
               if ((g[key] || 0) >= 1) streak++;
               else break;
             }
 
+            const makeProbs = (lam) => ({
+              1: Math.round(poissonAtLeast(lam, 1) * 100),
+              2: Math.round(poissonAtLeast(lam, 2) * 100),
+              3: Math.round(poissonAtLeast(lam, 3) * 100),
+              4: Math.round(poissonAtLeast(lam, 4) * 100),
+            });
+
             return {
-              proj: Number(lambda.toFixed(2)),
-              last10: lastVals,
-              seasonHitPct: seasonEstPct,
+              proj: Number(lambdaCombined.toFixed(2)),
+              projSeason: Number(lambdaSeason.toFixed(2)),
+              projForm: Number(lambdaForm.toFixed(2)),
+              last10: last10Chrono,
+              seasonHitPct,
               streak,
-              probs: {
-                1: Math.round(poissonAtLeast(lambda, 1) * 100),
-                2: Math.round(poissonAtLeast(lambda, 2) * 100),
-                3: Math.round(poissonAtLeast(lambda, 3) * 100),
-                4: Math.round(poissonAtLeast(lambda, 4) * 100),
-              },
+              probs: makeProbs(lambdaCombined),
+              probsSeason: makeProbs(lambdaSeason),
+              probsForm: makeProbs(lambdaForm),
             };
           };
 
           const posCode = p.position || pData.position || 'C';
+          const lastName = p.lastName?.default || '';
 
           return {
             id: p.id,
             number: p.sweaterNumber || pData.sweaterNumber || '',
-            name: `${p.firstName?.default || ''} ${p.lastName?.default || ''}`.trim(),
+            name: `${p.firstName?.default || ''} ${lastName}`.trim(),
+            lastName,
             position: posCode === 'D' ? 'Défenseur' : 'Attaquant',
             posCode,
             team: p.teamAbbrev,
             opponent: m.opponent,
             isHome: m.isHome,
             gameId: m.gameId,
-            toiFormatted: pData.last5Games?.[0]?.toi || '18:30',
-            toiDiff: null,
+            avgPpSec,
+            avgPpFormatted: secondsToToi(avgPpSec),
+            toiSeconds: Math.round(recentAvgToiSec),
+            toiFormatted:
+              recentAvgToiSec > 0
+                ? secondsToToi(recentAvgToiSec)
+                : season.avgToi || '18:30',
+            toiDiff,
+            toiDiffSec,
             stats: {
               points: buildStatModel('points', season.points),
               goals: buildStatModel('goals', season.goals),
@@ -199,11 +297,31 @@ export default async function handler(req, res) {
       })
     );
 
+    const validPlayers = detailedPlayers.filter(Boolean);
+    const byTeam = {};
+    for (const pl of validPlayers) {
+      if (!byTeam[pl.team]) byTeam[pl.team] = [];
+      byTeam[pl.team].push(pl);
+    }
+    for (const team of Object.keys(byTeam)) {
+      byTeam[team].sort((a, b) => b.avgPpSec - a.avgPpSec);
+      byTeam[team].forEach((pl, idx) => {
+        if (idx < 5 && pl.avgPpSec >= 60) pl.ppUnit = 'PP1';
+        else if (idx < 10 && pl.avgPpSec >= 20) pl.ppUnit = 'PP2';
+        else pl.ppUnit = null;
+      });
+    }
+
     res.status(200).json({
       date: dayObj?.date || targetDate,
+      checkedAt: new Date().toLocaleTimeString('fr-FR', {
+        hour: '2-digit',
+        minute: '2-digit',
+        timeZone: 'Europe/Paris',
+      }),
       gameWeek,
       games,
-      players: detailedPlayers.filter(Boolean),
+      players: validPlayers,
     });
   } catch (error) {
     res.status(500).json({
