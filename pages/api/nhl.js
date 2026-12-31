@@ -76,7 +76,6 @@ export default async function handler(req, res) {
           position: posCode === 'D' ? 'Défenseur' : 'Attaquant',
           posCode,
           value: Number(item.value || 0),
-          headshot: item.headshot || null,
           streaks: { points: 0, goals: 0, assists: 0, shots: 0 },
         };
       });
@@ -88,32 +87,22 @@ export default async function handler(req, res) {
       shots: formatLeaderList(shotsData?.shotsOnGoal || shotsData?.shots),
     };
 
-    const topLeaderIds = new Set();
+    const topIds = new Set();
     for (const cat of ['points', 'goals', 'assists', 'shots']) {
-      for (const item of leaders[cat].slice(0, 20)) {
-        topLeaderIds.add(item.id);
+      for (const item of leaders[cat].slice(0, 8)) {
+        topIds.add(item.id);
       }
     }
 
-    const leaderLandingMap = new Map();
-    const leaderLogsMap = new Map();
-
+    const landingCache = new Map();
     await Promise.all(
-      Array.from(topLeaderIds).map(async (pid) => {
+      Array.from(topIds).map(async (pid) => {
         const pData = await safeFetchJson(`${BASE}/player/${pid}/landing`);
-        if (!pData) return;
-        leaderLandingMap.set(pid, pData);
-        const seasonId = String(pData.featuredStats?.season || '20262027');
-        const logData = await safeFetchJson(`${BASE}/player/${pid}/game-log/${seasonId}/2`);
-        const logs =
-          logData?.gameLog && logData.gameLog.length > 0
-            ? logData.gameLog
-            : pData.last5Games || [];
-        leaderLogsMap.set(pid, logs);
+        if (pData) landingCache.set(pid, pData);
       })
     );
 
-    const computeStreakFromLogs = (logs, key) => {
+    const calcStreak = (logs, key) => {
       let s = 0;
       for (const g of logs || []) {
         const val = key === 'shots' ? (g.shots ?? g.sog ?? 0) : (g[key] || 0);
@@ -125,13 +114,13 @@ export default async function handler(req, res) {
 
     for (const cat of ['points', 'goals', 'assists', 'shots']) {
       for (const item of leaders[cat]) {
-        const logs = leaderLogsMap.get(item.id);
-        if (logs && logs.length > 0) {
+        const pData = landingCache.get(item.id);
+        if (pData?.last5Games) {
           item.streaks = {
-            points: computeStreakFromLogs(logs, 'points'),
-            goals: computeStreakFromLogs(logs, 'goals'),
-            assists: computeStreakFromLogs(logs, 'assists'),
-            shots: computeStreakFromLogs(logs, 'shots'),
+            points: calcStreak(pData.last5Games, 'points'),
+            goals: calcStreak(pData.last5Games, 'goals'),
+            assists: calcStreak(pData.last5Games, 'assists'),
+            shots: calcStreak(pData.last5Games, 'shots'),
           };
         }
       }
@@ -147,7 +136,6 @@ export default async function handler(req, res) {
     }));
 
     const targetDate = resolvedDate;
-
     const dayObj =
       (schedData.gameWeek || []).find((d) => d.date === targetDate) ||
       schedData.gameWeek?.[0];
@@ -314,24 +302,22 @@ export default async function handler(req, res) {
     const detailedPlayers = await Promise.all(
       targets.map(async (p) => {
         try {
-          const pData = leaderLandingMap.get(p.id) || (await safeFetchJson(`${BASE}/player/${p.id}/landing`));
+          const pData = landingCache.get(p.id) || (await safeFetchJson(`${BASE}/player/${p.id}/landing`));
           if (!pData) return null;
 
           const seasonId = String(pData.featuredStats?.season || '20262027');
-          let allLogs = leaderLogsMap.get(p.id);
-          if (!allLogs) {
-            const logData = await safeFetchJson(
-              `${BASE}/player/${p.id}/game-log/${seasonId}/2`
-            );
-            allLogs =
-              logData?.gameLog && logData.gameLog.length > 0
-                ? logData.gameLog
-                : pData.last5Games || [];
-          }
+          const logData = await safeFetchJson(
+            `${BASE}/player/${p.id}/game-log/${seasonId}/2`
+          );
 
           const m = teamMatchMap[p.teamAbbrev];
           const season = pData.featuredStats?.regularSeason?.subSeason || {};
           const gp = season.gamesPlayed || 1;
+
+          const allLogs =
+            logData?.gameLog && logData.gameLog.length > 0
+              ? logData.gameLog
+              : pData.last5Games || [];
 
           const last10Logs = allLogs.slice(0, 10);
           const last5Logs = allLogs.slice(0, 5);
