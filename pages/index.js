@@ -353,6 +353,11 @@ export default function Home() {
   const touchCurrentX = useRef(null);
   const [swipeDelta, setSwipeDelta] = useState(0);
 
+    const [selectedPlayer, setSelectedPlayer] = useState(null);
+
+    const [reliableOnly, setReliableOnly] = useState(false);
+  const [showPreMatchSheet, setShowPreMatchSheet] = useState(true);
+
   useEffect(() => {
     try {
       const saved = JSON.parse(localStorage.getItem('nhl_favs') || '[]');
@@ -430,10 +435,22 @@ export default function Home() {
     fetchData(selectedDate, null, false);
   }, [selectedDate]);
 
+    const displayedGames = useMemo(() => {
+    if (!data?.games?.length) return [];
+    const base = reliableOnly
+      ? data.games.filter((g) => g.analysis?.isReliable)
+      : [...data.games];
+    return base.sort(
+      (a, b) =>
+        (b.analysis?.reliabilityScore || 0) - (a.analysis?.reliabilityScore || 0) ||
+        (b.analysis?.favProb || 0) - (a.analysis?.favProb || 0)
+    );
+  }, [data?.games, reliableOnly]);
+
   const activeGame = useMemo(() => {
-    if (!data?.games?.length) return null;
-    return data.games.find((g) => g.id === selectedGameId) || data.games[0];
-  }, [data, selectedGameId]);
+    if (!displayedGames.length) return null;
+    return displayedGames.find((g) => g.id === selectedGameId) || displayedGames[0];
+  }, [displayedGames, selectedGameId]);
 
   const activeGameIndex = useMemo(() => {
     if (!data?.games?.length || !activeGame) return 0;
@@ -837,26 +854,74 @@ export default function Home() {
               </select>
             </div>
 
-            {mainTab === 'matchs' && !searchQuery && data?.games?.length > 0 && (
-              <div style={{ position: 'relative', marginBottom: 12 }}>
-                <button onClick={() => selectGameByOffset(-1)} style={{ position: 'absolute', left: -4, top: '50%', transform: 'translateY(-50%)', zIndex: 5, width: 32, height: 32, borderRadius: '50%', background: 'rgba(15,23,42,0.94)', border: '1px solid #334155', color: '#f8fafc', fontWeight: 800, cursor: 'pointer' }}>‹</button>
-                <div ref={miniCarouselRef} style={{ display: 'flex', gap: 8, overflowX: 'auto', padding: '2px 28px', scrollbarWidth: 'none' }}>
-                  {data.games.map((g) => {
-                    const isSel = activeGame?.id === g.id;
-                    const hasScore = g.home.score !== null && g.away.score !== null;
-                    return (
-                      <button key={g.id} onClick={() => handleSelectGame(g.id)} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px', borderRadius: 14, border: isSel ? '1.5px solid #38bdf8' : '1px solid #1e293b', background: isSel ? '#111c33' : '#0f172a', color: '#f8fafc', cursor: 'pointer', flexShrink: 0, textAlign: 'left' }}>
-                        <TeamCrest abbrev={g.home.abbrev} size={30} />
-                        <div>
-                          <div style={{ fontWeight: 800, fontSize: 13, whiteSpace: 'nowrap' }}>{hasScore ? `${g.home.abbrev} ${g.home.score} – ${g.away.score} ${g.away.abbrev}` : `${g.home.abbrev} vs ${g.away.abbrev}`}</div>
-                          <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 1 }}>{getGameStatusLabel(g)}</div>
-                        </div>
-                        <TeamCrest abbrev={g.away.abbrev} size={30} />
-                      </button>
-                    );
-                  })}
+
+                            {mainTab === 'matchs' && !searchQuery && data?.games?.length > 0 && (
+              <div style={{ marginBottom: 12 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8 }}>
+                  <button
+                    onClick={() => setReliableOnly((v) => !v)}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      padding: '7px 12px',
+                      borderRadius: 10,
+                      border: reliableOnly ? '1.5px solid #22c55e' : '1px solid #1e293b',
+                      background: reliableOnly ? 'rgba(34,197,94,0.16)' : '#0f172a',
+                      color: reliableOnly ? '#4ade80' : '#cbd5e1',
+                      fontWeight: 800,
+                      fontSize: 12,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <span>{reliableOnly ? '✅' : '🎯'}</span>
+                    <span>
+                      Affiches fiables ({data.games.filter((g) => g.analysis?.isReliable).length}/{data.games.length})
+                    </span>
+                  </button>
+                  <span style={{ fontSize: 11, color: '#64748b' }}>Triées par fiabilité (4 critères)</span>
                 </div>
-                <button onClick={() => selectGameByOffset(1)} style={{ position: 'absolute', right: -4, top: '50%', transform: 'translateY(-50%)', zIndex: 5, width: 32, height: 32, borderRadius: '50%', background: 'rgba(15,23,42,0.94)', border: '1px solid #334155', color: '#f8fafc', fontWeight: 800, cursor: 'pointer' }}>›</button>
+
+                {displayedGames.length === 0 ? (
+                  <div style={{ background: '#0f172a', border: '1px solid #1e293b', borderRadius: 14, padding: 14, textAlign: 'center', fontSize: 12.5, color: '#94a3b8' }}>
+                    Aucune affiche ne valide les 4 critères stricts ce soir.{' '}
+                    <button onClick={() => setReliableOnly(false)} style={{ background: 'none', border: 'none', color: '#38bdf8', fontWeight: 700, cursor: 'pointer', textDecoration: 'underline' }}>
+                      Voir tous les matchs
+                    </button>
+                  </div>
+                ) : (
+                  <div style={{ position: 'relative' }}>
+                    <button onClick={() => selectGameByOffset(-1)} style={{ position: 'absolute', left: -4, top: '50%', transform: 'translateY(-50%)', zIndex: 5, width: 32, height: 32, borderRadius: '50%', background: 'rgba(15,23,42,0.94)', border: '1px solid #334155', color: '#f8fafc', fontWeight: 800, cursor: 'pointer' }}>‹</button>
+                    <div ref={miniCarouselRef} style={{ display: 'flex', gap: 8, overflowX: 'auto', padding: '2px 28px', scrollbarWidth: 'none' }}>
+                      {displayedGames.map((g) => {
+                        const isSel = activeGame?.id === g.id;
+                        const hasScore = g.home.score !== null && g.away.score !== null;
+                        const rel = g.analysis?.isReliable;
+                        return (
+                          <button key={g.id} onClick={() => handleSelectGame(g.id)} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px', borderRadius: 14, border: isSel ? '1.5px solid #38bdf8' : rel ? '1px solid rgba(34,197,94,0.38)' : '1px solid #1e293b', background: isSel ? '#111c33' : '#0f172a', color: '#f8fafc', cursor: 'pointer', flexShrink: 0, textAlign: 'left' }}>
+                            <TeamCrest abbrev={g.home.abbrev} size={30} />
+                            <div>
+                              <div style={{ fontWeight: 800, fontSize: 13, whiteSpace: 'nowrap' }}>{hasScore ? `${g.home.abbrev} ${g.home.score} – ${g.away.score} ${g.away.abbrev}` : `${g.home.abbrev} vs ${g.away.abbrev}`}</div>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 10.5, marginTop: 2 }}>
+                                <span style={{ color: '#94a3b8' }}>{getGameStatusLabel(g)}</span>
+                                {g.analysis && (
+                                  <span style={{ padding: '1px 5px', borderRadius: 6, fontWeight: 800, background: rel ? 'rgba(34,197,94,0.16)' : 'rgba(245,158,11,0.14)', color: rel ? '#4ade80' : '#fbbf24' }}>
+                                    {rel ? `✅ ${g.analysis.favTeam} ${g.analysis.favProb}%` : `⚠️ ${g.analysis.favProb}%`}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            <TeamCrest abbrev={g.away.abbrev} size={30} />
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <button onClick={() => selectGameByOffset(1)} style={{ position: 'absolute', right: -4, top: '50%', transform: 'translateY(-50%)', zIndex: 5, width: 32, height: 32, borderRadius: '50%', background: 'rgba(15,23,42,0.94)', border: '1px solid #334155', color: '#f8fafc', fontWeight: 800, cursor: 'pointer' }}>›</button>
+                  </div>
+                )}
+              </div>
+            )}
+
               </div>
             )}
 
@@ -951,6 +1016,168 @@ export default function Home() {
                       <TeamCrest abbrev={activeGame.away.abbrev} size={24} /><span>Extérieur</span>
                     </button>
                   </div>
+                                      {activeGame.analysis && (
+                    <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid rgba(255,255,255,0.1)' }}>
+                      <button
+                        onClick={() => setShowPreMatchSheet((v) => !v)}
+                        style={{
+                          width: '100%',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          background: activeGame.analysis.isReliable ? 'rgba(34,197,94,0.14)' : 'rgba(245,158,11,0.12)',
+                          border: activeGame.analysis.isReliable ? '1px solid rgba(34,197,94,0.4)' : '1px solid rgba(245,158,11,0.35)',
+                          borderRadius: 12,
+                          padding: '9px 12px',
+                          color: '#f8fafc',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, textAlign: 'left' }}>
+                          <span style={{ fontSize: 15 }}>{activeGame.analysis.isReliable ? '✅' : '⚠️'}</span>
+                          <div>
+                            <div style={{ fontWeight: 800, fontSize: 12.5, color: activeGame.analysis.isReliable ? '#4ade80' : '#fbbf24' }}>
+                              {activeGame.analysis.isReliable
+                                ? `Affiche Fiable : ${activeGame.analysis.favTeam} (${activeGame.analysis.favProb}%)`
+                                : `Match Piège / Vigilance (${activeGame.analysis.favTeam} ${activeGame.analysis.favProb}%)`}
+                            </div>
+                            <div style={{ fontSize: 11, color: '#cbd5e1' }}>
+                              Fiche d'analyse 5 étapes • xG {activeGame.analysis.xGHome} – {activeGame.analysis.xGAway}
+                            </div>
+                          </div>
+                        </div>
+                        <span style={{ fontSize: 13, fontWeight: 800, color: '#94a3b8' }}>{showPreMatchSheet ? '▲' : '▼'}</span>
+                      </button>
+
+                      {showPreMatchSheet && (
+                        <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                          {(activeGame.analysis.strengths?.length > 0 || activeGame.analysis.warnings?.length > 0) && (
+                            <div style={{ background: 'rgba(15,23,42,0.82)', border: '1px solid #1e293b', borderRadius: 12, padding: '9px 11px', fontSize: 11.5 }}>
+                              {activeGame.analysis.strengths?.map((s, i) => (
+                                <div key={`st-${i}`} style={{ color: '#4ade80', marginBottom: 3 }}>✓ {s}</div>
+                              ))}
+                              {activeGame.analysis.warnings?.map((w, i) => (
+                                <div key={`wn-${i}`} style={{ color: '#fbbf24', marginBottom: 3 }}>⚠ {w}</div>
+                              ))}
+                            </div>
+                          )}
+
+                          <div style={{ background: 'rgba(15,23,42,0.82)', border: '1px solid #1e293b', borderRadius: 12, padding: '10px 11px' }}>
+                            <div style={{ fontSize: 11, fontWeight: 800, color: '#38bdf8', marginBottom: 6 }}>ÉTAPE 2 & 3 • BILANS DOM/EXT, GARDIENS & FATIGUE B2B</div>
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, fontSize: 11.5 }}>
+                              <div style={{ background: '#0b1220', borderRadius: 9, padding: 8, border: '1px solid #1e293b' }}>
+                                <div style={{ fontWeight: 800, color: '#f8fafc', display: 'flex', justifyContent: 'space-between' }}>
+                                  <span>{activeGame.home.abbrev} (Dom.)</span>
+                                  {activeGame.analysis.homeB2B && <span style={{ color: '#f87171', fontSize: 10 }}>B2B</span>}
+                                </div>
+                                <div style={{ color: '#94a3b8', marginTop: 3 }}>Bilan Dom : <strong style={{ color: '#e2e8f0' }}>{activeGame.analysis.homeSplits?.homeRecord || '-'}</strong></div>
+                                <div style={{ color: '#94a3b8' }}>GF/G : <strong style={{ color: '#4ade80' }}>{activeGame.analysis.homeSplits?.homeGFG}</strong> • GA/G : <strong style={{ color: '#f87171' }}>{activeGame.analysis.homeSplits?.homeGAG}</strong></div>
+                                <div style={{ marginTop: 5, paddingTop: 5, borderTop: '1px solid #1e293b', color: '#cbd5e1' }}>
+                                  🥅 <strong>{activeGame.analysis.homeGoalie?.name}</strong>
+                                  <div style={{ fontSize: 10.5, color: '#38bdf8' }}>
+                                    {activeGame.analysis.homeGoalie?.savePctg?.toFixed(3)} SV% • {activeGame.analysis.homeGoalie?.gaa} GAA
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div style={{ background: '#0b1220', borderRadius: 9, padding: 8, border: '1px solid #1e293b' }}>
+                                <div style={{ fontWeight: 800, color: '#f8fafc', display: 'flex', justifyContent: 'space-between' }}>
+                                  <span>{activeGame.away.abbrev} (Ext.)</span>
+                                  {activeGame.analysis.awayB2B && <span style={{ color: '#f87171', fontSize: 10 }}>B2B</span>}
+                                </div>
+                                <div style={{ color: '#94a3b8', marginTop: 3 }}>Bilan Ext : <strong style={{ color: '#e2e8f0' }}>{activeGame.analysis.awaySplits?.roadRecord || '-'}</strong></div>
+                                <div style={{ color: '#94a3b8' }}>GF/G : <strong style={{ color: '#4ade80' }}>{activeGame.analysis.awaySplits?.roadGFG}</strong> • GA/G : <strong style={{ color: '#f87171' }}>{activeGame.analysis.awaySplits?.roadGAG}</strong></div>
+                                <div style={{ marginTop: 5, paddingTop: 5, borderTop: '1px solid #1e293b', color: '#cbd5e1' }}>
+                                  🥅 <strong>{activeGame.analysis.awayGoalie?.name}</strong>
+                                  <div style={{ fontSize: 10.5, color: '#38bdf8' }}>
+                                    {activeGame.analysis.awayGoalie?.savePctg?.toFixed(3)} SV% • {activeGame.analysis.awayGoalie?.gaa} GAA
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div style={{ background: 'rgba(15,23,42,0.82)', border: '1px solid #1e293b', borderRadius: 12, padding: '10px 11px' }}>
+                            <div style={{ fontSize: 11, fontWeight: 800, color: '#38bdf8', marginBottom: 6 }}>ÉTAPE 4 • COTES JUSTES (MONEYLINE OT & PUCK LINE ±1.5)</div>
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, fontSize: 11.5 }}>
+                              <div style={{ background: '#0b1220', borderRadius: 9, padding: 8, border: '1px solid #1e293b' }}>
+                                <div style={{ color: '#94a3b8', fontSize: 10.5 }}>Moneyline (OT/SO inclus)</div>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4 }}>
+                                  <span>{activeGame.home.abbrev} ({activeGame.analysis.markets?.probHomeML}%)</span>
+                                  <strong style={{ color: '#f8fafc' }}>{activeGame.analysis.markets?.homeML?.toFixed(2)}</strong>
+                                </div>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 2 }}>
+                                  <span>{activeGame.away.abbrev} ({activeGame.analysis.markets?.probAwayML}%)</span>
+                                  <strong style={{ color: '#f8fafc' }}>{activeGame.analysis.markets?.awayML?.toFixed(2)}</strong>
+                                </div>
+                              </div>
+
+                              <div style={{ background: '#0b1220', borderRadius: 9, padding: 8, border: '1px solid #1e293b' }}>
+                                <div style={{ color: '#94a3b8', fontSize: 10.5 }}>Puck Line (-1.5 buts)</div>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4 }}>
+                                  <span>{activeGame.home.abbrev} -1.5 ({activeGame.analysis.markets?.probHomePL}%)</span>
+                                  <strong style={{ color: '#f8fafc' }}>{activeGame.analysis.markets?.homePL?.toFixed(2)}</strong>
+                                </div>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 2 }}>
+                                  <span>{activeGame.away.abbrev} -1.5 ({activeGame.analysis.markets?.probAwayPL}%)</span>
+                                  <strong style={{ color: '#f8fafc' }}>{activeGame.analysis.markets?.awayPL?.toFixed(2)}</strong>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div style={{ background: 'rgba(15,23,42,0.82)', border: '1px solid #1e293b', borderRadius: 12, padding: '10px 11px' }}>
+                            <div style={{ fontSize: 11, fontWeight: 800, color: '#38bdf8', marginBottom: 6 }}>ÉTAPE 5 • PROJECTIONS xG PAR PÉRIODE & SCORES PROBABLES</div>
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6, textAlign: 'center', fontSize: 11, marginBottom: 8 }}>
+                              {activeGame.analysis.periods?.map((p) => (
+                                <div key={p.label} style={{ background: '#0b1220', borderRadius: 8, padding: '6px 4px', border: '1px solid #1e293b' }}>
+                                  <div style={{ color: '#94a3b8', fontWeight: 700 }}>{p.label}</div>
+                                  <div style={{ color: '#f8fafc', fontWeight: 800, marginTop: 2 }}>{p.home} – {p.away}</div>
+                                </div>
+                              ))}
+                              <div style={{ background: 'rgba(56,189,248,0.14)', borderRadius: 8, padding: '6px 4px', border: '1px solid rgba(56,189,248,0.35)' }}>
+                                <div style={{ color: '#38bdf8', fontWeight: 800 }}>Total xG</div>
+                                <div style={{ color: '#f8fafc', fontWeight: 900, marginTop: 2 }}>{activeGame.analysis.xGHome} – {activeGame.analysis.xGAway}</div>
+                              </div>
+                            </div>
+
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                              {activeGame.analysis.topScores?.map((sc) => (
+                                <span key={sc.score} style={{ background: '#0b1220', border: '1px solid #1e293b', borderRadius: 8, padding: '4px 8px', fontSize: 11, color: '#e2e8f0' }}>
+                                  Score <strong>{sc.score}</strong> ({sc.prob}%)
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div style={{ background: 'rgba(15,23,42,0.82)', border: '1px solid #1e293b', borderRadius: 12, padding: '10px 11px' }}>
+                            <div style={{ fontSize: 11, fontWeight: 800, color: '#38bdf8', marginBottom: 6 }}>TOP 3 POINTEURS ACTIFS (BUTS | PASSES | PTS | TIRS/M)</div>
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, fontSize: 11 }}>
+                              <div>
+                                <div style={{ fontWeight: 800, color: '#cbd5e1', marginBottom: 4 }}>{activeGame.home.abbrev}</div>
+                                {activeGame.analysis.homeTop3?.map((pl) => (
+                                  <div key={pl.id} style={{ background: '#0b1220', borderRadius: 7, padding: '5px 7px', marginBottom: 4, border: '1px solid #1e293b' }}>
+                                    <div style={{ fontWeight: 700, color: '#f8fafc' }}>{pl.name}</div>
+                                    <div style={{ color: '#94a3b8', fontSize: 10 }}>{pl.goals}B | {pl.assists}P | <strong style={{ color: '#38bdf8' }}>{pl.points}Pts</strong> | {pl.shotsPerGame} T/m</div>
+                                  </div>
+                                ))}
+                              </div>
+                              <div>
+                                <div style={{ fontWeight: 800, color: '#cbd5e1', marginBottom: 4 }}>{activeGame.away.abbrev}</div>
+                                {activeGame.analysis.awayTop3?.map((pl) => (
+                                  <div key={pl.id} style={{ background: '#0b1220', borderRadius: 7, padding: '5px 7px', marginBottom: 4, border: '1px solid #1e293b' }}>
+                                    <div style={{ fontWeight: 700, color: '#f8fafc' }}>{pl.name}</div>
+                                    <div style={{ color: '#94a3b8', fontSize: 10 }}>{pl.goals}B | {pl.assists}P | <strong style={{ color: '#38bdf8' }}>{pl.points}Pts</strong> | {pl.shotsPerGame} T/m</div>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                 </div>
 
                 {data.games.length > 1 && (
