@@ -66,6 +66,7 @@ export default async function handler(req, res) {
 
     const standData = (await safeFetchJson(`${BASE}/standings/now`)) || { standings: [] };
     const teamsGA = {};
+    const teamsGF = {};
     const teamListGA = [];
     let totalGA = 0;
 
@@ -73,7 +74,9 @@ export default async function handler(req, res) {
       const abbrev = t.teamAbbrev?.default;
       if (abbrev && t.gamesPlayed > 0) {
         const gaPerGame = Number((t.goalAgainst / t.gamesPlayed).toFixed(2));
+        const gfPerGame = Number((t.goalFor / t.gamesPlayed).toFixed(2));
         teamsGA[abbrev] = gaPerGame;
+        teamsGF[abbrev] = gfPerGame;
         teamListGA.push({ abbrev, gaPerGame });
         totalGA += gaPerGame;
       }
@@ -88,33 +91,77 @@ export default async function handler(req, res) {
     const countTeams = teamListGA.length;
     const leagueAvgGA = countTeams > 0 ? totalGA / countTeams : 3.05;
 
-    const games = rawGames.map((g) => {
-      const home = g.homeTeam?.abbrev;
-      const away = g.awayTeam?.abbrev;
-      return {
-        id: g.id,
-        startTimeUTC: g.startTimeUTC,
-        gameState: g.gameState,
-        home: {
-          abbrev: home,
-          name:
-            `${g.homeTeam?.placeName?.default || ''} ${g.homeTeam?.commonName?.default || ''}`.trim() ||
-            home,
-          score: g.homeTeam?.score ?? null,
-          gaPerGame: teamsGA[home] || Number(leagueAvgGA.toFixed(2)),
-          gaRank: teamsGARank[home] || 16,
-        },
-        away: {
-          abbrev: away,
-          name:
-            `${g.awayTeam?.placeName?.default || ''} ${g.awayTeam?.commonName?.default || ''}`.trim() ||
-            away,
-          score: g.awayTeam?.score ?? null,
-          gaPerGame: teamsGA[away] || Number(leagueAvgGA.toFixed(2)),
-          gaRank: teamsGARank[away] || 16,
-        },
-      };
-    });
+    const games = await Promise.all(
+      rawGames.map(async (g) => {
+        const home = g.homeTeam?.abbrev;
+        const away = g.awayTeam?.abbrev;
+
+        const homeGF = teamsGF[home] || 3.05;
+        const awayGF = teamsGF[away] || 3.05;
+        const homeGA = teamsGA[home] || leagueAvgGA;
+        const awayGA = teamsGA[away] || leagueAvgGA;
+
+        const expHome = ((homeGF + awayGA) / 2) * 1.05;
+        const expAway = ((awayGF + homeGA) / 2) * 0.96;
+
+        let pHome = 0;
+        let pDraw = 0;
+        let pAway = 0;
+        const fact = [1, 1, 2, 6, 24, 120, 720, 5040, 40320];
+        for (let i = 0; i <= 8; i++) {
+          const pi = (Math.pow(expHome, i) * Math.exp(-expHome)) / fact[i];
+          for (let j = 0; j <= 8; j++) {
+            const pj = (Math.pow(expAway, j) * Math.exp(-expAway)) / fact[j];
+            if (i > j) pHome += pi * pj;
+            else if (i === j) pDraw += pi * pj;
+            else pAway += pi * pj;
+          }
+        }
+        const sumP = pHome + pDraw + pAway || 1;
+        const odds = {
+          home: Number((1 / (pHome / sumP)).toFixed(2)),
+          draw: Number((1 / (pDraw / sumP)).toFixed(2)),
+          away: Number((1 / (pAway / sumP)).toFixed(2)),
+        };
+
+        let homeSog = g.homeTeam?.sog ?? null;
+        let awaySog = g.awayTeam?.sog ?? null;
+        if ((homeSog === null || awaySog === null) && g.gameState !== 'FUT' && g.gameState !== 'PRE') {
+          const box = await safeFetchJson(`${BASE}/gamecenter/${g.id}/boxscore`);
+          if (box) {
+            homeSog = box.homeTeam?.sog ?? homeSog;
+            awaySog = box.awayTeam?.sog ?? awaySog;
+          }
+        }
+
+        return {
+          id: g.id,
+          startTimeUTC: g.startTimeUTC,
+          gameState: g.gameState,
+          odds,
+          home: {
+            abbrev: home,
+            name:
+              `${g.homeTeam?.placeName?.default || ''} ${g.homeTeam?.commonName?.default || ''}`.trim() ||
+              home,
+            score: g.homeTeam?.score ?? null,
+            sog: homeSog,
+            gaPerGame: Number(homeGA.toFixed(2)),
+            gaRank: teamsGARank[home] || 16,
+          },
+          away: {
+            abbrev: away,
+            name:
+              `${g.awayTeam?.placeName?.default || ''} ${g.awayTeam?.commonName?.default || ''}`.trim() ||
+              away,
+            score: g.awayTeam?.score ?? null,
+            sog: awaySog,
+            gaPerGame: Number(awayGA.toFixed(2)),
+            gaRank: teamsGARank[away] || 16,
+          },
+        };
+      })
+    );
 
     if (games.length === 0) {
       return res.status(200).json({
@@ -169,10 +216,7 @@ export default async function handler(req, res) {
           const pData = await safeFetchJson(`${BASE}/player/${p.id}/landing`);
           if (!pData) return null;
 
-          const seasonId = pData.currentTeamRoster
-            ? '20262027'
-            : String(pData.featuredStats?.season || '20262027');
-
+          const seasonId = String(pData.featuredStats?.season || '20262027');
           const logData = await safeFetchJson(
             `${BASE}/player/${p.id}/game-log/${seasonId}/2`
           );
@@ -190,7 +234,16 @@ export default async function handler(req, res) {
           const last5Logs = allLogs.slice(0, 5);
           const last4Logs = allLogs.slice(0, 4);
 
-          // Temps de glace moyen saison vs 5 derniers matchs
+          const todayLog = allLogs.find((g) => Number(g.gameId) === Number(m.gameId));
+          const gameActual = todayLog
+            ? {
+                points: todayLog.points || 0,
+                goals: todayLog.goals || 0,
+                assists: todayLog.assists || 0,
+                shots: todayLog.shots || 0,
+              }
+            : null;
+
           const seasonAvgToiSec = toiToSeconds(season.avgToi);
           const recentToiSecs = last5Logs
             .map((g) => toiToSeconds(g.toi))
@@ -211,15 +264,12 @@ export default async function handler(req, res) {
             toiDiff = `${sign}${secondsToToi(toiDiffSec)}`;
           }
 
-          // Score Power Play basé sur les points PP sur la saison + 4 derniers matchs
           const seasonPpPts = season.powerPlayPoints || 0;
           const recentPpPts = last4Logs.reduce(
             (acc, g) => acc + (g.powerPlayPoints || 0),
             0
           );
           const ppScore = seasonPpPts / gp + recentPpPts * 0.35;
-
-          // Estimation réaliste du temps PP en secondes selon la production PP et le TOI
           const estPpSec =
             ppScore > 0.05
               ? Math.min(255, Math.max(45, Math.round(65 + ppScore * 210)))
@@ -304,6 +354,7 @@ export default async function handler(req, res) {
             opponent: m.opponent,
             isHome: m.isHome,
             gameId: m.gameId,
+            gameActual,
             avgPpSec: estPpSec,
             avgPpFormatted: secondsToToi(estPpSec),
             toiSeconds: Math.round(recentAvgToiSec),
