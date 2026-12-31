@@ -54,10 +54,10 @@ export default async function handler(req, res) {
     const [schedData, standData, ptsData, goalsData, assistsData, shotsData] = await Promise.all([
       safeFetchJson(`${BASE}/schedule/${resolvedDate}`),
       safeFetchJson(`${BASE}/standings/now`),
-      safeFetchJson(`${BASE}/skater-stats-leaders/current?categories=points&limit=40`),
-      safeFetchJson(`${BASE}/skater-stats-leaders/current?categories=goals&limit=40`),
-      safeFetchJson(`${BASE}/skater-stats-leaders/current?categories=assists&limit=40`),
-      safeFetchJson(`${BASE}/skater-stats-leaders/current?categories=shotsOnGoal&limit=40`),
+      safeFetchJson(`${BASE}/skater-stats-leaders/current?categories=points&limit=35`),
+      safeFetchJson(`${BASE}/skater-stats-leaders/current?categories=goals&limit=35`),
+      safeFetchJson(`${BASE}/skater-stats-leaders/current?categories=assists&limit=35`),
+      safeFetchJson(`${BASE}/skater-stats-leaders/current?categories=shotsOnGoal&limit=35`),
     ]);
 
     const formatLeaderList = (arr) =>
@@ -77,6 +77,7 @@ export default async function handler(req, res) {
           posCode,
           value: Number(item.value || 0),
           headshot: item.headshot || null,
+          streaks: { points: 0, goals: 0, assists: 0, shots: 0 },
         };
       });
 
@@ -86,6 +87,44 @@ export default async function handler(req, res) {
       assists: formatLeaderList(assistsData?.assists),
       shots: formatLeaderList(shotsData?.shotsOnGoal || shotsData?.shots),
     };
+
+    const topLeaderIds = new Set();
+    for (const cat of ['points', 'goals', 'assists', 'shots']) {
+      for (const item of leaders[cat].slice(0, 15)) {
+        topLeaderIds.add(item.id);
+      }
+    }
+
+    const leaderLandingMap = new Map();
+    await Promise.all(
+      Array.from(topLeaderIds).map(async (pid) => {
+        const pData = await safeFetchJson(`${BASE}/player/${pid}/landing`);
+        if (pData) leaderLandingMap.set(pid, pData);
+      })
+    );
+
+    const computeStreakFromLogs = (logs, key) => {
+      let s = 0;
+      for (const g of logs || []) {
+        if ((g[key] || 0) >= 1) s++;
+        else break;
+      }
+      return s;
+    };
+
+    for (const cat of ['points', 'goals', 'assists', 'shots']) {
+      for (const item of leaders[cat]) {
+        const pData = leaderLandingMap.get(item.id);
+        if (pData?.last5Games) {
+          item.streaks = {
+            points: computeStreakFromLogs(pData.last5Games, 'points'),
+            goals: computeStreakFromLogs(pData.last5Games, 'goals'),
+            assists: computeStreakFromLogs(pData.last5Games, 'assists'),
+            shots: computeStreakFromLogs(pData.last5Games, 'shots'),
+          };
+        }
+      }
+    }
 
     if (!schedData) {
       return res.status(502).json({ error: 'API NHL temporairement indisponible.' });
@@ -264,7 +303,7 @@ export default async function handler(req, res) {
     const detailedPlayers = await Promise.all(
       targets.map(async (p) => {
         try {
-          const pData = await safeFetchJson(`${BASE}/player/${p.id}/landing`);
+          const pData = leaderLandingMap.get(p.id) || (await safeFetchJson(`${BASE}/player/${p.id}/landing`));
           if (!pData) return null;
 
           const seasonId = String(pData.featuredStats?.season || '20262027');
@@ -466,6 +505,16 @@ export default async function handler(req, res) {
     );
 
     const validPlayers = detailedPlayers.filter(Boolean);
+
+    for (const cat of ['points', 'goals', 'assists', 'shots']) {
+      for (const item of leaders[cat]) {
+        const vp = validPlayers.find((x) => x.id === item.id);
+        if (vp?.stats?.[cat]?.streak) {
+          item.streaks[cat] = vp.stats[cat].streak;
+        }
+      }
+    }
+
     const byTeam = {};
     for (const pl of validPlayers) {
       if (!byTeam[pl.team]) byTeam[pl.team] = [];
