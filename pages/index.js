@@ -706,34 +706,31 @@ export default function Home() {
                     background: '#0f172a',
                     border: '1px solid #1e293b',
                     borderRadius: 16,
-                    padding: '12px 14px',
+                    padding: '12px 12px',
                     marginBottom: 10,
                     display: 'flex',
                     alignItems: 'center',
-                    gap: 11,
+                    gap: 9,
                     cursor: matchedPlayer ? 'pointer' : 'default',
                   }}
                 >
-                  <div style={{ width: 26, textAlign: 'center', fontWeight: 900, fontSize: 15, color: medalColor, flexShrink: 0 }}>
+                  <div style={{ width: 24, textAlign: 'center', fontWeight: 900, fontSize: 14, color: medalColor, flexShrink: 0 }}>
                     #{displayRank}
                   </div>
 
                   <JerseyBadge number={item.number} team={item.team} prob={displayRank <= 3 ? 75 : 55} />
 
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontWeight: 800, fontSize: 15, color: '#f8fafc', display: 'flex', alignItems: 'center', gap: 5 }}>
-                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.name}</span>
-                      {matchedPlayer && <span style={{ color: '#38bdf8', fontSize: 13 }}>›</span>}
+                    <div style={{ fontWeight: 800, fontSize: 14.5, color: '#f8fafc', lineHeight: 1.2 }}>
+                      {item.name}
+                      {matchedPlayer && <span style={{ color: '#38bdf8', marginLeft: 4 }}>›</span>}
                     </div>
-                    <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 2, display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <span style={{ fontWeight: 700, color: '#cbd5e1' }}>{item.team}</span>
-                      <span>•</span>
-                      <span>{item.position}</span>
-                      {item.number && <span>• #{item.number}</span>}
+                    <div style={{ fontSize: 11.5, color: '#94a3b8', marginTop: 3 }}>
+                      <strong style={{ color: '#cbd5e1' }}>{item.team}</strong> • {item.position}{item.number ? ` • #${item.number}` : ''}
                     </div>
                     {streakCount >= 2 && (
-                      <div style={{ marginTop: 6 }}>
-                        <span style={{ padding: '2px 8px', borderRadius: 999, fontSize: 11, fontWeight: 700, background: 'rgba(249,115,22,0.14)', border: '1px solid rgba(249,115,22,0.35)', color: '#fb923c' }}>
+                      <div style={{ marginTop: 5 }}>
+                        <span style={{ display: 'inline-block', padding: '2px 8px', borderRadius: 999, fontSize: 11, fontWeight: 700, background: 'rgba(249,115,22,0.14)', border: '1px solid rgba(249,115,22,0.35)', color: '#fb923c' }}>
                           🔥 {streakCount} de suite
                         </span>
                       </div>
@@ -745,7 +742,7 @@ export default function Home() {
                       e.stopPropagation();
                       toggleFavorite(item.id);
                     }}
-                    style={{ background: 'transparent', border: 'none', fontSize: 20, color: isFav ? '#facc15' : '#64748b', cursor: 'pointer', padding: 4 }}
+                    style={{ background: 'transparent', border: 'none', fontSize: 19, color: isFav ? '#facc15' : '#64748b', cursor: 'pointer', padding: 2, flexShrink: 0 }}
                   >
                     {isFav ? '★' : '☆'}
                   </button>
@@ -754,13 +751,13 @@ export default function Home() {
                     background: 'rgba(56,189,248,0.12)',
                     border: '1px solid rgba(56,189,248,0.35)',
                     borderRadius: 12,
-                    padding: '6px 12px',
+                    padding: '6px 10px',
                     textAlign: 'center',
-                    minWidth: 58,
+                    minWidth: 54,
                     flexShrink: 0,
                   }}>
-                    <div style={{ fontSize: 18, fontWeight: 900, color: '#38bdf8', lineHeight: 1.1 }}>{item.value}</div>
-                    <div style={{ fontSize: 10, color: '#94a3b8', marginTop: 2 }}>{statLabels[statType]}</div>
+                    <div style={{ fontSize: 17, fontWeight: 900, color: '#38bdf8', lineHeight: 1.1 }}>{item.value}</div>
+                    <div style={{ fontSize: 9.5, color: '#94a3b8', marginTop: 2 }}>{statLabels[statType]}</div>
                   </div>
                 </div>
               );
@@ -870,4 +867,7 @@ export default function Home() {
                     </div>
                     <div>
                       <div style={{ fontWeight: 900, fontSize: 28, letterSpacing: '0.03em' }}>{activeGame.home.score !== null && activeGame.away.score !== null ? `${activeGame.home.score} – ${activeGame.away.score}` : formatParisTime(activeGame.startTimeUTC)}</div>
-                      <div style={{ fontSize: 12, color: '#94a3b8'
+                      <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 2 }}>{getGameStatusLabel(activeGame)}</div>
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                      <TeamCrest abbrev={activeGam
