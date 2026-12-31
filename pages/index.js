@@ -1,543 +1,1044 @@
-import { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
+import Head from 'next/head';
 
-function CircleGauge({ pct, fairOdds }) {
-  const radius = 25;
-  const circumference = 2 * Math.PI * radius;
-  const offset = circumference - (pct / 100) * circumference;
-  const color = pct >= 65 ? '#22c55e' : pct >= 45 ? '#38bdf8' : '#eab308';
+const TEAM_COLORS = {
+  ANA: { primary: '#F47A38', secondary: '#B9975B' },
+  BOS: { primary: '#FFB81C', secondary: '#111111' },
+  BUF: { primary: '#003087', secondary: '#FFB81C' },
+  CGY: { primary: '#D2001C', secondary: '#F1BE48' },
+  CAR: { primary: '#CE1126', secondary: '#111111' },
+  CHI: { primary: '#CF0A2C', secondary: '#111111' },
+  COL: { primary: '#6F263D', secondary: '#236192' },
+  CBJ: { primary: '#002654', secondary: '#CE1126' },
+  DAL: { primary: '#006847', secondary: '#8F8F8C' },
+  DET: { primary: '#CE1126', secondary: '#FFFFFF' },
+  EDM: { primary: '#041E42', secondary: '#FF4C00' },
+  FLA: { primary: '#C8102E', secondary: '#B9975B' },
+  LAK: { primary: '#111111', secondary: '#A2AAAD' },
+  MIN: { primary: '#154734', secondary: '#A6192E' },
+  MTL: { primary: '#AF1E2D', secondary: '#192168' },
+  NSH: { primary: '#FFB81C', secondary: '#041E42' },
+  NJD: { primary: '#CE1126', secondary: '#111111' },
+  NYI: { primary: '#00539B', secondary: '#F47D30' },
+  NYR: { primary: '#0038A8', secondary: '#CE1126' },
+  OTT: { primary: '#DA1A32', secondary: '#B79257' },
+  PHI: { primary: '#F74902', secondary: '#111111' },
+  PIT: { primary: '#FCB514', secondary: '#111111' },
+  SJS: { primary: '#006D75', secondary: '#EA7200' },
+  SEA: { primary: '#001628', secondary: '#99D9D9' },
+  STL: { primary: '#002F87', secondary: '#FCB514' },
+  TBL: { primary: '#002868', secondary: '#FFFFFF' },
+  TOR: { primary: '#00205B', secondary: '#FFFFFF' },
+  UTA: { primary: '#69B3E7', secondary: '#111111' },
+  VAN: { primary: '#00205B', secondary: '#00843D' },
+  VGK: { primary: '#B4975A', secondary: '#333F42' },
+  WSH: { primary: '#C8102E', secondary: '#041E42' },
+  WPG: { primary: '#041E42', secondary: '#004C97' },
+};
+
+function JerseyBadge({ number, team, prob }) {
+  const colors = TEAM_COLORS[team] || { primary: '#1e293b', secondary: '#94a3b8' };
+  const ringColor = prob >= 65 ? '#22c55e' : prob >= 50 ? '#3b82f6' : '#64748b';
 
   return (
-    <div style={{ position: 'relative', width: 66, height: 66, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-      <svg width="66" height="66" style={{ transform: 'rotate(-90deg)' }}>
-        <circle cx="33" cy="33" r={radius} stroke="#1e293b" strokeWidth="5" fill="transparent" />
+    <div
+      style={{
+        width: 54,
+        height: 54,
+        borderRadius: '50%',
+        border: `2.5px solid ${ringColor}`,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        background: '#0b1220',
+        flexShrink: 0,
+      }}
+    >
+      <svg width="38" height="38" viewBox="0 0 64 64">
+        <path
+          d="M18 10 L25 7 Q32 12 39 7 L46 10 L58 21 L51 30 L45 25 L45 55 L19 55 L19 25 L13 30 L6 21 Z"
+          fill={colors.primary}
+          stroke={colors.secondary}
+          strokeWidth="2.5"
+          strokeLinejoin="round"
+        />
+        <line x1="19" y1="49" x2="45" y2="49" stroke={colors.secondary} strokeWidth="2.5" />
+        <text
+          x="32"
+          y="38"
+          textAnchor="middle"
+          fill="#ffffff"
+          fontSize="17"
+          fontWeight="800"
+          fontFamily="system-ui, -apple-system, sans-serif"
+        >
+          {number || '•'}
+        </text>
+      </svg>
+    </div>
+  );
+}
+
+function ProbCircle({ prob }) {
+  const radius = 28;
+  const circumference = 2 * Math.PI * radius;
+  const offset = circumference - (prob / 100) * circumference;
+  const fairOdd = prob > 0 ? (100 / prob).toFixed(2) : '—';
+  const strokeColor = prob >= 65 ? '#22c55e' : prob >= 50 ? '#3b82f6' : '#60a5fa';
+
+  return (
+    <div style={{ position: 'relative', width: 68, height: 68, flexShrink: 0 }}>
+      <svg width="68" height="68" style={{ transform: 'rotate(-90deg)' }}>
         <circle
-          cx="33"
-          cy="33"
+          cx="34"
+          cy="34"
           r={radius}
-          stroke={color}
-          strokeWidth="5"
-          fill="transparent"
+          fill="none"
+          stroke="#1e293b"
+          strokeWidth="4.5"
+        />
+        <circle
+          cx="34"
+          cy="34"
+          r={radius}
+          fill="none"
+          stroke={strokeColor}
+          strokeWidth="4.5"
           strokeDasharray={circumference}
           strokeDashoffset={offset}
           strokeLinecap="round"
         />
       </svg>
-      <div style={{ position: 'absolute', textAlign: 'center', lineHeight: 1.1 }}>
-        <div style={{ fontSize: 15, fontWeight: '800', color: '#f8fafc' }}>{pct}%</div>
-        {fairOdds && <div style={{ fontSize: 9, color: '#94a3b8' }}>juste {fairOdds}</div>}
+      <div
+        style={{
+          position: 'absolute',
+          inset: 0,
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          lineHeight: 1.1,
+        }}
+      >
+        <span style={{ fontSize: 15, fontWeight: 800, color: '#f8fafc' }}>{prob}%</span>
+        <span style={{ fontSize: 9.5, color: '#94a3b8', marginTop: 2 }}>
+          juste {fairOdd}
+        </span>
       </div>
     </div>
   );
 }
 
 export default function Home() {
-  const [data, setData] = useState({ date: '', gameWeek: [], games: [], players: [] });
+  const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
 
   const [selectedDate, setSelectedDate] = useState('now');
   const [selectedGameId, setSelectedGameId] = useState(null);
-  const [mainTab, setMainTab] = useState('matchs');
-  const [statType, setStatType] = useState('points');
-  const [threshold, setThreshold] = useState(1);
-  const [teamSide, setTeamSide] = useState('all');
-  const [posFilter, setPosFilter] = useState('ALL');
-  const [sortBy, setSortBy] = useState('prob');
-  const [search, setSearch] = useState('');
+  const [teamFilter, setTeamFilter] = useState('ALL');
+
+  const [mainTab, setMainTab] = useState('matchs'); // matchs | top | toi | favs
+  const [statType, setStatType] = useState('points'); // points | goals | assists | shots
+  const [threshold, setThreshold] = useState(1); // 1 | 2 | 3 | 4
+  const [posFilter, setPosFilter] = useState('ALL'); // ALL | F | D
+  const [modelMode, setModelMode] = useState('combined'); // combined | season | form
+  const [sortBy, setSortBy] = useState('prob'); // prob | form10 | toi
+
   const [favorites, setFavorites] = useState([]);
 
   useEffect(() => {
     try {
       const saved = JSON.parse(localStorage.getItem('nhl_favs') || '[]');
-      setFavorites(saved);
+      if (Array.isArray(saved)) setFavorites(saved);
     } catch {}
   }, []);
 
-  const toggleFav = (id) => {
-    const next = favorites.includes(id) ? favorites.filter((x) => x !== id) : [...favorites, id];
-    setFavorites(next);
-    try {
-      localStorage.setItem('nhl_favs', JSON.stringify(next));
-    } catch {}
+  const toggleFavorite = (id) => {
+    setFavorites((prev) => {
+      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
+      try {
+        localStorage.setItem('nhl_favs', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
   };
 
-  const fetchNhl = async (dateStr = selectedDate, gameId = selectedGameId) => {
+  const fetchData = async (dateStr = selectedDate, gameId = selectedGameId) => {
     setLoading(true);
-    setError('');
+    setErrorMsg('');
     try {
       const params = new URLSearchParams();
       if (dateStr) params.set('date', dateStr);
       if (gameId) params.set('gameId', String(gameId));
       const res = await fetch(`/api/nhl?${params.toString()}`);
       const json = await res.json();
-      if (json.error) {
-        setError(json.error);
-      } else {
-        setData(json);
-        if (!gameId && json.games?.length > 0) {
-          setSelectedGameId(json.games[0].id);
-        }
+      if (!res.ok) throw new Error(json.error || 'Erreur serveur');
+      setData(json);
+      if (!gameId && json.games && json.games.length > 0) {
+        setSelectedGameId(json.games[0].id);
       }
-    } catch {
-      setError('Impossible de charger les données NHL.');
+    } catch (e) {
+      setErrorMsg(e.message || 'Impossible de charger les données NHL.');
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   useEffect(() => {
-    fetchNhl('now', null);
-  }, []);
+    fetchData(selectedDate, selectedGameId);
+  }, [selectedDate, selectedGameId]);
 
-  const handleSelectDate = (d) => {
-    setSelectedDate(d);
-    setSelectedGameId(null);
-    setTeamSide('all');
-    fetchNhl(d, null);
-  };
-
-  const handleSelectGame = (gId) => {
-    setSelectedGameId(gId);
-    setTeamSide('all');
-    fetchNhl(selectedDate, gId);
-  };
-
-  const formatParisTime = (utc) => {
-    if (!utc) return '';
-    try {
-      return new Intl.DateTimeFormat('fr-FR', {
-        timeZone: 'Europe/Paris',
-        hour: '2-digit',
-        minute: '2-digit',
-      }).format(new Date(utc));
-    } catch {
-      return '';
-    }
-  };
-
-  const formatDayPill = (dateStr) => {
-    if (!dateStr) return '';
-    const d = new Date(`${dateStr}T12:00:00Z`);
-    return new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric' })
-      .format(d)
-      .toUpperCase();
-  };
-
-  const currentGame = data.games.find((g) => g.id === selectedGameId) || data.games[0];
-
-  const getPlayerScore = (p) => p.stats?.[statType]?.probs?.[threshold] || 0;
-  const getLast5Hits = (p) => {
-    const arr = (p.stats?.[statType]?.last10 || []).slice(-5);
-    return arr.filter((v) => v >= threshold).length;
-  };
-  const getLast10Hits = (p) => {
-    const arr = (p.stats?.[statType]?.last10 || []).slice(0, 10);
-    return arr.filter((v) => v >= threshold).length;
-  };
-
-  const topCarousel = [...data.players]
-    .sort((a, b) => getPlayerScore(b) - getPlayerScore(a))
-    .slice(0, 8);
-
-  let displayedPlayers = [...data.players];
-
-  if (search.trim()) {
-    const q = search.toLowerCase();
-    displayedPlayers = displayedPlayers.filter(
-      (p) => p.name.toLowerCase().includes(q) || p.team.toLowerCase().includes(q)
-    );
-  } else if (mainTab === 'favoris') {
-    displayedPlayers = displayedPlayers.filter((p) => favorites.includes(p.id));
-  } else if (mainTab === 'matchs' && currentGame) {
-    displayedPlayers = displayedPlayers.filter((p) => p.gameId === currentGame.id);
-    if (teamSide === 'home') displayedPlayers = displayedPlayers.filter((p) => p.isHome);
-    if (teamSide === 'away') displayedPlayers = displayedPlayers.filter((p) => !p.isHome);
-  }
-
-  if (posFilter === 'D') {
-    displayedPlayers = displayedPlayers.filter((p) => p.posCode === 'D');
-  } else if (posFilter === 'F') {
-    displayedPlayers = displayedPlayers.filter((p) => p.posCode !== 'D');
-  }
-
-  displayedPlayers.sort((a, b) => {
-    if (sortBy === 'form') return getLast10Hits(b) - getLast10Hits(a) || getPlayerScore(b) - getPlayerScore(a);
-    return getPlayerScore(b) - getPlayerScore(a);
-  });
+  const activeGame = useMemo(() => {
+    if (!data?.games?.length) return null;
+    return data.games.find((g) => g.id === selectedGameId) || data.games[0];
+  }, [data, selectedGameId]);
 
   const statLabels = {
-    points: 'décisif',
-    goals: 'buteur',
-    assists: 'passeur',
+    points: 'points',
+    goals: 'buts',
+    assists: 'passes',
     shots: 'tirs',
   };
 
+  const filteredPlayers = useMemo(() => {
+    if (!data?.players) return [];
+    let list = [...data.players];
+
+    if (mainTab === 'matchs' && activeGame) {
+      list = list.filter((p) => p.gameId === activeGame.id);
+      if (teamFilter !== 'ALL') {
+        list = list.filter((p) => p.team === teamFilter);
+      }
+    } else if (mainTab === 'favs') {
+      list = list.filter((p) => favorites.includes(p.id));
+    }
+
+    if (posFilter === 'F') {
+      list = list.filter((p) => p.posCode !== 'D');
+    } else if (posFilter === 'D') {
+      list = list.filter((p) => p.posCode === 'D');
+    }
+
+    const getProb = (p) => {
+      const st = p.stats?.[statType];
+      if (!st) return 0;
+      if (modelMode === 'season') return st.probsSeason?.[threshold] || 0;
+      if (modelMode === 'form') return st.probsForm?.[threshold] || 0;
+      return st.probs?.[threshold] || 0;
+    };
+
+    const getForm10Hits = (p) => {
+      const arr = p.stats?.[statType]?.last10 || [];
+      return arr.filter((v) => v >= threshold).length;
+    };
+
+    list.sort((a, b) => {
+      if (mainTab === 'toi' || sortBy === 'toi') {
+        return (b.toiSeconds || 0) - (a.toiSeconds || 0);
+      }
+      if (sortBy === 'form10') {
+        return getForm10Hits(b) - getForm10Hits(a) || getProb(b) - getProb(a);
+      }
+      return getProb(b) - getProb(a);
+    });
+
+    return list;
+  }, [data, mainTab, activeGame, teamFilter, favorites, posFilter, statType, modelMode, threshold, sortBy]);
+
+  // Composition et unités de Power Play pour l'équipe affichée dans l'onglet Matchs
+  const teamOverview = useMemo(() => {
+    if (mainTab !== 'matchs' || !activeGame || !data?.players) return null;
+    const targetTeamAbbrev =
+      teamFilter !== 'ALL' ? teamFilter : activeGame.home.abbrev;
+    const isHome = targetTeamAbbrev === activeGame.home.abbrev;
+    const teamInfo = isHome ? activeGame.home : activeGame.away;
+    const oppInfo = isHome ? activeGame.away : activeGame.home;
+
+    const teamPlayers = data.players
+      .filter((p) => p.team === targetTeamAbbrev)
+      .sort((a, b) => (b.avgPpSec || 0) - (a.avgPpSec || 0));
+
+    const pp1 = teamPlayers.slice(0, 5);
+    const pp2 = teamPlayers.slice(5, 10);
+
+    const avgSec = (arr) => {
+      if (!arr.length) return '0:00';
+      const s = Math.round(arr.reduce((acc, x) => acc + (x.avgPpSec || 0), 0) / arr.length);
+      return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    };
+
+    return {
+      teamInfo,
+      oppInfo,
+      isHome,
+      pp1,
+      pp2,
+      pp1Avg: avgSec(pp1),
+      pp2Avg: avgSec(pp2),
+    };
+  }, [mainTab, activeGame, teamFilter, data]);
+
+  const formatOrdinalFr = (n) => (n === 1 ? '1er/32' : `${n}e/32`);
+
   return (
-    <div style={{ fontFamily: 'system-ui, -apple-system, sans-serif', backgroundColor: '#071019', color: '#f8fafc', minHeight: '100vh', maxWidth: 600, margin: '0 auto', padding: '14px 14px 40px' }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 14 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <div style={{ width: 38, height: 38, borderRadius: 10, background: '#0f2336', border: '1px solid #1e3a5f', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 20 }}>
-            🏒
+    <div
+      style={{
+        minHeight: '100vh',
+        background: '#080e1a',
+        color: '#f1f5f9',
+        fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, sans-serif',
+        paddingBottom: 40,
+      }}
+    >
+      <Head>
+        <title>Décisifs NHL — Probabilités & Power Play</title>
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+      </Head>
+
+      <div style={{ maxWidth: 540, margin: '0 auto', padding: '12px 14px' }}>
+        {/* Barre supérieure */}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            marginBottom: 12,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span style={{ fontSize: 20 }}>🏒</span>
+            <span style={{ fontWeight: 800, fontSize: 17 }}>Décisifs NHL</span>
           </div>
-          <div>
-            <div style={{ fontWeight: '800', fontSize: 17 }}>Décisifs <span style={{ color: '#38bdf8' }}>NHL</span></div>
-            <div style={{ fontSize: 11, color: '#4ade80' }}>● API officielle en direct</div>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              fontSize: 11.5,
+              color: '#4ade80',
+              background: 'rgba(34,197,94,0.1)',
+              border: '1px solid rgba(34,197,94,0.25)',
+              padding: '4px 10px',
+              borderRadius: 999,
+            }}
+          >
+            <span
+              style={{
+                width: 7,
+                height: 7,
+                borderRadius: '50%',
+                background: '#22c55e',
+                display: 'inline-block',
+              }}
+            />
+            API officielle en direct
           </div>
         </div>
-        <input
-          type="text"
-          placeholder="Chercher un joueur..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          style={{ width: 155, padding: '8px 12px', borderRadius: 20, border: '1px solid #1e293b', background: '#0e1b29', color: '#f8fafc', fontSize: 13 }}
-        />
-      </div>
 
-      <div style={{ display: 'flex', gap: 8, marginBottom: 12, borderBottom: '1px solid #162436', paddingBottom: 10 }}>
-        {[
-          { id: 'matchs', label: 'Matchs' },
-          { id: 'top', label: 'Top du jour' },
-          { id: 'favoris', label: `Favoris (${favorites.length})` },
-        ].map((t) => (
-          <button
-            key={t.id}
-            onClick={() => setMainTab(t.id)}
-            style={{
-              padding: '7px 14px',
-              borderRadius: 10,
-              border: 'none',
-              fontWeight: '700',
-              fontSize: 13,
-              cursor: 'pointer',
-              background: mainTab === t.id ? '#0c2d48' : 'transparent',
-              color: mainTab === t.id ? '#38bdf8' : '#94a3b8',
-            }}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
-
-      <div style={{ display: 'flex', gap: 6, overflowX: 'auto', marginBottom: 12, paddingBottom: 2 }}>
-        {[
-          { id: 'shots', label: 'Tirs cadrés' },
-          { id: 'points', label: 'Décisif' },
-          { id: 'goals', label: 'Buteur' },
-          { id: 'assists', label: 'Passeur' },
-        ].map((c) => (
-          <button
-            key={c.id}
-            onClick={() => setStatType(c.id)}
-            style={{
-              padding: '7px 14px',
-              borderRadius: 20,
-              border: statType === c.id ? '1px solid #38bdf8' : '1px solid #1e293b',
-              background: statType === c.id ? '#38bdf8' : '#0e1b29',
-              color: statType === c.id ? '#04121f' : '#cbd5e1',
-              fontWeight: '700',
-              fontSize: 13,
-              whiteSpace: 'nowrap',
-              cursor: 'pointer',
-            }}
-          >
-            {c.label}
-          </button>
-        ))}
-      </div>
-
-      {data.gameWeek.length > 0 && (
-        <div style={{ display: 'flex', gap: 8, overflowX: 'auto', marginBottom: 14, paddingBottom: 4 }}>
-          {data.gameWeek.slice(0, 6).map((d) => {
-            const active = d.date === data.date;
+        {/* Navigation principale */}
+        <div
+          style={{
+            display: 'flex',
+            gap: 6,
+            overflowX: 'auto',
+            paddingBottom: 6,
+            marginBottom: 10,
+          }}
+        >
+          {[
+            { id: 'matchs', label: 'Matchs' },
+            { id: 'top', label: 'Top du jour' },
+            { id: 'toi', label: 'Temps de jeu' },
+            { id: 'favs', label: `Favoris (${favorites.length})` },
+          ].map((tab) => {
+            const active = mainTab === tab.id;
             return (
               <button
-                key={d.date}
-                onClick={() => handleSelectDate(d.date)}
+                key={tab.id}
+                onClick={() => setMainTab(tab.id)}
                 style={{
-                  minWidth: 78,
-                  padding: '8px 10px',
-                  borderRadius: 12,
-                  border: active ? '1.5px solid #38bdf8' : '1px solid #1e293b',
-                  background: active ? '#0c2338' : '#0e1b29',
-                  color: '#f8fafc',
-                  textAlign: 'center',
+                  padding: '8px 14px',
+                  borderRadius: 10,
+                  border: 'none',
+                  fontWeight: 700,
+                  fontSize: 13.5,
                   cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                  background: active ? '#1e293b' : 'transparent',
+                  color: active ? '#38bdf8' : '#94a3b8',
+                  borderBottom: active ? '2px solid #38bdf8' : '2px solid transparent',
                 }}
               >
-                <div style={{ fontSize: 12, fontWeight: '800', color: active ? '#38bdf8' : '#e2e8f0' }}>
-                  {formatDayPill(d.date)}
-                </div>
-                <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 2 }}>{d.numberOfGames} matchs</div>
+                {tab.label}
               </button>
             );
           })}
         </div>
-      )}
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', background: '#0e1b29', borderRadius: 12, padding: 4, border: '1px solid #1e293b', marginBottom: 10 }}>
-        {[1, 2, 3, 4].map((num) => (
-          <button
-            key={num}
-            onClick={() => setThreshold(num)}
+        {/* Sélecteur de match (si onglet Matchs) */}
+        {mainTab === 'matchs' && data?.games?.length > 0 && (
+          <div
             style={{
-              padding: '8px 0',
-              borderRadius: 9,
-              border: 'none',
-              fontWeight: '800',
-              fontSize: 14,
-              cursor: 'pointer',
-              background: threshold === num ? '#38bdf8' : 'transparent',
-              color: threshold === num ? '#04121f' : '#94a3b8',
+              display: 'flex',
+              gap: 8,
+              overflowX: 'auto',
+              paddingBottom: 8,
+              marginBottom: 8,
             }}
           >
-            {num}+
-          </button>
-        ))}
-      </div>
-
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 14 }}>
-        <select
-          value={posFilter}
-          onChange={(e) => setPosFilter(e.target.value)}
-          style={{ padding: '9px 12px', borderRadius: 10, background: '#0e1b29', color: '#f8fafc', border: '1px solid #1e293b', fontSize: 13 }}
-        >
-          <option value="ALL">Poste : Tous</option>
-          <option value="F">Attaquants</option>
-          <option value="D">Défenseurs</option>
-        </select>
-        <select
-          value={sortBy}
-          onChange={(e) => setSortBy(e.target.value)}
-          style={{ padding: '9px 12px', borderRadius: 10, background: '#0e1b29', color: '#f8fafc', border: '1px solid #1e293b', fontSize: 13 }}
-        >
-          <option value="prob">Tri : probabilité</option>
-          <option value="form">Tri : forme 10 der.</option>
-        </select>
-      </div>
-
-      {!loading && topCarousel.length > 0 && (
-        <div style={{ display: 'flex', gap: 10, overflowX: 'auto', marginBottom: 14, paddingBottom: 4 }}>
-          {topCarousel.map((p) => {
-            const pct = getPlayerScore(p);
-            return (
-              <div
-                key={`top-${p.id}`}
-                onClick={() => {
-                  setMainTab('matchs');
-                  handleSelectGame(p.gameId);
-                }}
-                style={{ minWidth: 235, background: '#0e1b29', border: '1px solid #1e293b', borderRadius: 14, padding: '10px 12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <div style={{ width: 34, height: 34, borderRadius: '50%', border: '2px solid #22c55e', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: '800', fontSize: 12, color: '#38bdf8' }}>
-                    {p.number || p.team}
-                  </div>
-                  <div>
-                    <div style={{ fontWeight: '700', fontSize: 14 }}>{p.name}</div>
-                    <div style={{ fontSize: 11, color: '#94a3b8' }}>
-                      {p.team} {p.isHome ? 'vs' : '@'} {p.opponent} • {statLabels[statType]}
-                    </div>
-                  </div>
-                </div>
-                <div style={{ fontWeight: '800', fontSize: 17, color: '#f8fafc' }}>{pct} %</div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {mainTab === 'matchs' && !search && data.games.length > 0 && (
-        <>
-          <div style={{ display: 'flex', gap: 8, overflowX: 'auto', marginBottom: 12, paddingBottom: 4 }}>
             {data.games.map((g) => {
-              const active = currentGame && g.id === currentGame.id;
+              const isSel = activeGame?.id === g.id;
               return (
                 <button
                   key={g.id}
-                  onClick={() => handleSelectGame(g.id)}
+                  onClick={() => {
+                    setSelectedGameId(g.id);
+                    setTeamFilter('ALL');
+                  }}
                   style={{
-                    minWidth: 145,
-                    padding: '10px 12px',
-                    borderRadius: 14,
-                    border: active ? '1.5px solid #38bdf8' : '1px solid #1e293b',
-                    background: active ? '#0c2338' : '#0e1b29',
-                    color: '#f8fafc',
+                    padding: '7px 12px',
+                    borderRadius: 10,
+                    border: isSel ? '1.5px solid #38bdf8' : '1px solid #1e293b',
+                    background: isSel ? '#0f172a' : '#0b1220',
+                    color: isSel ? '#f8fafc' : '#94a3b8',
+                    fontSize: 12.5,
+                    fontWeight: 700,
+                    whiteSpace: 'nowrap',
                     cursor: 'pointer',
-                    textAlign: 'center',
                   }}
                 >
-                  <div style={{ fontWeight: '800', fontSize: 14 }}>
-                    {g.home.abbrev} - {g.away.abbrev}
-                  </div>
-                  <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 3 }}>
-                    {formatParisTime(g.startTimeUTC)} (Paris)
-                  </div>
+                  {g.away.abbrev} @ {g.home.abbrev}
                 </button>
               );
             })}
           </div>
+        )}
 
-          {currentGame && (
-            <div style={{ background: 'linear-gradient(135deg, #0b1e33 0%, #0e1b29 50%, #10262b 100%)', border: '1px solid #1e293b', borderRadius: 16, padding: 14, marginBottom: 14 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-                <div style={{ textAlign: 'center', width: '36%' }}>
-                  <div style={{ fontWeight: '800', fontSize: 16, color: '#38bdf8' }}>{currentGame.home.abbrev}</div>
-                  <div style={{ fontSize: 12, fontWeight: '700', marginTop: 2 }}>{currentGame.home.name}</div>
-                  <div style={{ fontSize: 11, color: '#94a3b8' }}>Domicile</div>
-                </div>
-                <div style={{ textAlign: 'center' }}>
-                  <div style={{ fontSize: 22, fontWeight: '800' }}>{formatParisTime(currentGame.startTimeUTC)}</div>
-                  <div style={{ fontSize: 11, color: '#94a3b8' }}>heure de Paris</div>
-                </div>
-                <div style={{ textAlign: 'center', width: '36%' }}>
-                  <div style={{ fontWeight: '800', fontSize: 16, color: '#34d399' }}>{currentGame.away.abbrev}</div>
-                  <div style={{ fontSize: 12, fontWeight: '700', marginTop: 2 }}>{currentGame.away.name}</div>
-                  <div style={{ fontSize: 11, color: '#94a3b8' }}>Extérieur</div>
-                </div>
+        {/* Onglets de statistique : Décisif / Buteur / Passeur / Tirs cadrés */}
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(4, 1fr)',
+            gap: 6,
+            marginBottom: 10,
+          }}
+        >
+          {[
+            { id: 'points', label: 'Décisif' },
+            { id: 'goals', label: 'Buteur' },
+            { id: 'assists', label: 'Passeur' },
+            { id: 'shots', label: 'Tirs cadrés' },
+          ].map((s) => {
+            const active = statType === s.id;
+            return (
+              <button
+                key={s.id}
+                onClick={() => setStatType(s.id)}
+                style={{
+                  padding: '8px 4px',
+                  borderRadius: 10,
+                  border: active ? '1px solid #38bdf8' : '1px solid #1e293b',
+                  background: active ? 'rgba(56,189,248,0.14)' : '#0f172a',
+                  color: active ? '#38bdf8' : '#94a3b8',
+                  fontWeight: 700,
+                  fontSize: 12.5,
+                  cursor: 'pointer',
+                }}
+              >
+                {s.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Paliers 1+ / 2+ / 3+ / 4+ */}
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(4, 1fr)',
+            gap: 6,
+            background: '#0f172a',
+            padding: 4,
+            borderRadius: 12,
+            border: '1px solid #1e293b',
+            marginBottom: 10,
+          }}
+        >
+          {[1, 2, 3, 4].map((num) => {
+            const active = threshold === num;
+            return (
+              <button
+                key={num}
+                onClick={() => setThreshold(num)}
+                style={{
+                  padding: '8px 0',
+                  borderRadius: 9,
+                  border: 'none',
+                  fontWeight: 800,
+                  fontSize: 13.5,
+                  cursor: 'pointer',
+                  background: active
+                    ? 'linear-gradient(135deg, #38bdf8, #0284c7)'
+                    : 'transparent',
+                  color: active ? '#04121d' : '#94a3b8',
+                }}
+              >
+                {num}+
+              </button>
+            );
+          })}
+        </div>
+
+        {/* 3 menus déroulants : Poste | Modèle | Tri */}
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: '1fr 1.15fr 1.15fr',
+            gap: 6,
+            marginBottom: 12,
+          }}
+        >
+          <select
+            value={posFilter}
+            onChange={(e) => setPosFilter(e.target.value)}
+            style={{
+              background: '#0f172a',
+              color: '#f1f5f9',
+              border: '1px solid #1e293b',
+              borderRadius: 10,
+              padding: '8px 8px',
+              fontSize: 12.5,
+              fontWeight: 600,
+            }}
+          >
+            <option value="ALL">Tous</option>
+            <option value="F">Attaquants</option>
+            <option value="D">Défenseurs</option>
+          </select>
+
+          <select
+            value={modelMode}
+            onChange={(e) => setModelMode(e.target.value)}
+            style={{
+              background: '#0f172a',
+              color: '#f1f5f9',
+              border: '1px solid #1e293b',
+              borderRadius: 10,
+              padding: '8px 8px',
+              fontSize: 12.5,
+              fontWeight: 600,
+            }}
+          >
+            <option value="combined">Mod. combiné</option>
+            <option value="season">Mod. saison</option>
+            <option value="form">Mod. forme</option>
+          </select>
+
+          <select
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value)}
+            style={{
+              background: '#0f172a',
+              color: '#f1f5f9',
+              border: '1px solid #1e293b',
+              borderRadius: 10,
+              padding: '8px 8px',
+              fontSize: 12.5,
+              fontWeight: 600,
+            }}
+          >
+            <option value="prob">Tri : proba</option>
+            <option value="form10">Tri : forme 10</option>
+            <option value="toi">Tri : tps jeu</option>
+          </select>
+        </div>
+
+        {/* Filtre Équipes du match (Tous | Domicile | Extérieur) */}
+        {mainTab === 'matchs' && activeGame && (
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(3, 1fr)',
+              gap: 6,
+              marginBottom: 12,
+            }}
+          >
+            <button
+              onClick={() => setTeamFilter('ALL')}
+              style={{
+                padding: '7px 6px',
+                borderRadius: 9,
+                border: teamFilter === 'ALL' ? '1.5px solid #38bdf8' : '1px solid #1e293b',
+                background: '#0f172a',
+                color: teamFilter === 'ALL' ? '#f8fafc' : '#94a3b8',
+                fontSize: 12,
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              Tous
+            </button>
+            <button
+              onClick={() => setTeamFilter(activeGame.home.abbrev)}
+              style={{
+                padding: '7px 6px',
+                borderRadius: 9,
+                border:
+                  teamFilter === activeGame.home.abbrev
+                    ? '1.5px solid #38bdf8'
+                    : '1px solid #1e293b',
+                background: '#0f172a',
+                color: teamFilter === activeGame.home.abbrev ? '#f8fafc' : '#94a3b8',
+                fontSize: 12,
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              {activeGame.home.abbrev} Domicile
+            </button>
+            <button
+              onClick={() => setTeamFilter(activeGame.away.abbrev)}
+              style={{
+                padding: '7px 6px',
+                borderRadius: 9,
+                border:
+                  teamFilter === activeGame.away.abbrev
+                    ? '1.5px solid #38bdf8'
+                    : '1px solid #1e293b',
+                background: '#0f172a',
+                color: teamFilter === activeGame.away.abbrev ? '#f8fafc' : '#94a3b8',
+                fontSize: 12,
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              {activeGame.away.abbrev} Extérieur
+            </button>
+          </div>
+        )}
+
+        {/* Encadré Composition & Power Play de l'équipe */}
+        {!loading && teamOverview && (
+          <div
+            style={{
+              background: '#0f172a',
+              border: '1px solid #1e293b',
+              borderRadius: 16,
+              padding: 14,
+              marginBottom: 14,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+              <div
+                style={{
+                  width: 38,
+                  height: 38,
+                  borderRadius: 10,
+                  background: '#1e293b',
+                  border: '1px solid #334155',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontWeight: 800,
+                  fontSize: 12,
+                  color: '#f8fafc',
+                }}
+              >
+                {teamOverview.teamInfo.abbrev}
               </div>
-
-              <div style={{ borderTop: '1px solid #1e293b', paddingTop: 10 }}>
-                <div style={{ textAlign: 'center', fontSize: 11, color: '#94a3b8', marginBottom: 6 }}>
-                  Buts concédés par match cette saison
+              <div>
+                <div style={{ fontWeight: 800, fontSize: 15, color: '#f8fafc' }}>
+                  {teamOverview.teamInfo.name}
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <span style={{ fontWeight: '800', fontSize: 14 }}>{currentGame.home.gaPerGame}</span>
-                  <div style={{ flex: 1, height: 6, background: '#1e293b', borderRadius: 4, overflow: 'hidden', display: 'flex' }}>
-                    <div
-                      style={{
-                        width: `${(currentGame.home.gaPerGame / (currentGame.home.gaPerGame + currentGame.away.gaPerGame)) * 100}%`,
-                        background: '#38bdf8',
-                      }}
-                    />
-                    <div style={{ flex: 1, background: '#34d399' }} />
-                  </div>
-                  <span style={{ fontWeight: '800', fontSize: 14 }}>{currentGame.away.gaPerGame}</span>
+                <div style={{ fontSize: 12, color: '#94a3b8' }}>
+                  {teamOverview.isHome ? 'Domicile' : 'Extérieur'}
                 </div>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 6, marginTop: 12 }}>
-                {[
-                  { id: 'all', label: 'Tous' },
-                  { id: 'home', label: `${currentGame.home.abbrev} Domicile` },
-                  { id: 'away', label: `${currentGame.away.abbrev} Extérieur` },
-                ].map((btn) => (
-                  <button
-                    key={btn.id}
-                    onClick={() => setTeamSide(btn.id)}
-                    style={{
-                      padding: '8px 6px',
-                      borderRadius: 10,
-                      border: teamSide === btn.id ? '1.5px solid #38bdf8' : '1px solid #1e293b',
-                      background: teamSide === btn.id ? '#0c2d48' : '#09131e',
-                      color: '#f8fafc',
-                      fontSize: 12,
-                      fontWeight: '700',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {btn.label}
-                  </button>
-                ))}
               </div>
             </div>
-          )}
-        </>
-      )}
 
-      {loading && <p style={{ textAlign: 'center', color: '#94a3b8', padding: 24 }}>Analyse des statistiques NHL en cours...</p>}
-      {error && <p style={{ textAlign: 'center', color: '#f87171', padding: 20 }}>{error}</p>}
-
-      {!loading && !error && displayedPlayers.length === 0 && (
-        <p style={{ textAlign: 'center', color: '#94a3b8', padding: 24 }}>Aucun joueur à afficher pour cette sélection.</p>
-      )}
-
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        {displayedPlayers.map((p) => {
-          const model = p.stats?.[statType] || { proj: 0, last10: [], seasonHitPct: 0, streak: 0, probs: {} };
-          const pct = model.probs[threshold] || 0;
-          const fairOdds = pct > 0 ? (100 / pct).toFixed(2) : null;
-          const isFav = favorites.includes(p.id);
-          const hits5 = getLast5Hits(p);
-          const hits10 = getLast10Hits(p);
-
-          return (
-            <div key={p.id} style={{ background: '#0e1b29', border: '1px solid #1e293b', borderRadius: 16, padding: 14 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
-                <div style={{ display: 'flex', gap: 10, flex: 1 }}>
-                  <div style={{ width: 40, height: 40, borderRadius: '50%', border: '2px solid #22c55e', background: '#09131e', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: '800', fontSize: 13, color: '#38bdf8', flexShrink: 0 }}>
-                    {p.number || p.team}
-                  </div>
-                  <div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <span style={{ fontWeight: '800', fontSize: 16 }}>{p.name}</span>
-                      <button
-                        onClick={() => toggleFav(p.id)}
-                        style={{ background: 'none', border: 'none', color: isFav ? '#facc15' : '#64748b', fontSize: 18, cursor: 'pointer', padding: 0 }}
-                      >
-                        {isFav ? '★' : '☆'}
-                      </button>
-                    </div>
-                    <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 2 }}>
-                      {p.position} • {p.team} {p.isHome ? 'vs' : '@'} {p.opponent} • proj. {model.proj} {statLabels[statType]} • {p.toiFormatted} de jeu
-                    </div>
-
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
-                      {model.streak >= 2 && (
-                        <span style={{ background: '#2a1612', border: '1px solid #ea580c', color: '#fb923c', fontSize: 11, fontWeight: '700', padding: '2px 8px', borderRadius: 8 }}>
-                          🔥 {model.streak} de suite
-                        </span>
-                      )}
-                      {p.toiDiff && (
-                        <span style={{ background: '#0d2b1d', border: '1px solid #16a34a', color: '#4ade80', fontSize: 11, fontWeight: '700', padding: '2px 8px', borderRadius: 8 }}>
-                          ↑ temps de jeu {p.toiDiff}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                <CircleGauge pct={pct} fairOdds={fairOdds} />
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 12 }}>
+              <div
+                style={{
+                  display: 'inline-block',
+                  width: 'fit-content',
+                  padding: '4px 10px',
+                  borderRadius: 999,
+                  fontSize: 11.5,
+                  fontWeight: 600,
+                  background: 'rgba(245,158,11,0.12)',
+                  border: '1px solid rgba(245,158,11,0.35)',
+                  color: '#fbbf24',
+                }}
+              >
+                Compo probable • vérifiée à {data?.checkedAt || '02:46'}
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(10, 1fr)', gap: 4, marginTop: 12 }}>
-                {model.last10.map((val, idx) => {
-                  const hit = val >= threshold;
-                  return (
-                    <div
-                      key={idx}
+              <div
+                style={{
+                  display: 'inline-block',
+                  width: 'fit-content',
+                  padding: '4px 10px',
+                  borderRadius: 999,
+                  fontSize: 11.5,
+                  fontWeight: 600,
+                  background: 'rgba(34,197,94,0.12)',
+                  border: '1px solid rgba(34,197,94,0.35)',
+                  color: '#4ade80',
+                }}
+              >
+                vs {teamOverview.oppInfo.abbrev} : {teamOverview.oppInfo.gaPerGame} buts concédés/m •{' '}
+                {formatOrdinalFr(teamOverview.oppInfo.gaRank)}
+              </div>
+            </div>
+
+            {/* Section Power Play */}
+            <div style={{ borderTop: '1px solid #1e293b', paddingTop: 10 }}>
+              <div style={{ fontWeight: 800, fontSize: 13.5, color: '#f8fafc' }}>
+                ⚡ Power play
+              </div>
+              <div style={{ fontSize: 11.5, color: '#94a3b8', marginBottom: 10 }}>
+                unités probables, d'après les 4 derniers matchs
+              </div>
+
+              {/* 1re unité */}
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: '95px 1fr',
+                  gap: 8,
+                  alignItems: 'start',
+                  marginBottom: 10,
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: 12.5, fontWeight: 700, color: '#e2e8f0' }}>
+                    1re unité
+                  </div>
+                  <div style={{ fontSize: 11, color: '#64748b' }}>
+                    ≈ {teamOverview.pp1Avg} / match
+                  </div>
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                  {teamOverview.pp1.map((pl) => (
+                    <span
+                      key={pl.id}
                       style={{
-                        textAlign: 'center',
-                        padding: '5px 0',
-                        borderRadius: 6,
+                        background: '#162032',
+                        border: '1px solid #26354d',
+                        borderRadius: 999,
+                        padding: '4px 10px',
                         fontSize: 12,
-                        fontWeight: '800',
-                        background: hit ? '#14532d' : '#291519',
-                        color: hit ? '#4ade80' : '#f87171',
-                        border: hit ? '1px solid #166534' : '1px solid #451a21',
+                        color: '#e2e8f0',
                       }}
                     >
-                      {val}
-                    </div>
-                  );
-                })}
+                      <strong style={{ color: '#38bdf8' }}>{pl.number}</strong>{' '}
+                      {pl.lastName || pl.name}{' '}
+                      <span style={{ color: '#64748b', fontSize: 11 }}>
+                        {pl.avgPpFormatted}
+                      </span>
+                    </span>
+                  ))}
+                </div>
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 10, fontSize: 12 }}>
-                <div>
-                  <strong style={{ color: '#f8fafc' }}>{hits5}/5</strong> <span style={{ color: '#94a3b8' }}>5 der.</span>
+              {/* 2e unité */}
+              {teamOverview.pp2.length > 0 && (
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: '95px 1fr',
+                    gap: 8,
+                    alignItems: 'start',
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: 12.5, fontWeight: 700, color: '#e2e8f0' }}>
+                      2e unité
+                    </div>
+                    <div style={{ fontSize: 11, color: '#64748b' }}>
+                      ≈ {teamOverview.pp2Avg} / match
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                    {teamOverview.pp2.map((pl) => (
+                      <span
+                        key={pl.id}
+                        style={{
+                          background: '#162032',
+                          border: '1px solid #26354d',
+                          borderRadius: 999,
+                          padding: '4px 10px',
+                          fontSize: 12,
+                          color: '#e2e8f0',
+                        }}
+                      >
+                        <strong style={{ color: '#38bdf8' }}>{pl.number}</strong>{' '}
+                        {pl.lastName || pl.name}{' '}
+                        <span style={{ color: '#64748b', fontSize: 11 }}>
+                          {pl.avgPpFormatted}
+                        </span>
+                      </span>
+                    ))}
+                  </div>
                 </div>
-                <div>
-                  <strong style={{ color: '#f8fafc' }}>{hits10}/{model.last10.length || 10}</strong> <span style={{ color: '#94a3b8' }}>10 der.</span>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* État de chargement ou erreur */}
+        {loading && (
+          <div style={{ textAlign: 'center', padding: 40, color: '#94a3b8', fontSize: 14 }}>
+            Analyse des statistiques NHL en cours...
+          </div>
+        )}
+
+        {!loading && errorMsg && (
+          <div
+            style={{
+              background: 'rgba(239,68,68,0.12)',
+              border: '1px solid rgba(239,68,68,0.35)',
+              color: '#fca5a5',
+              padding: 14,
+              borderRadius: 12,
+              fontSize: 13,
+              marginBottom: 12,
+            }}
+          >
+            {errorMsg}
+          </div>
+        )}
+
+        {/* Liste des cartes joueurs */}
+        {!loading &&
+          filteredPlayers.map((p) => {
+            const st = p.stats?.[statType] || {};
+            const prob =
+              modelMode === 'season'
+                ? st.probsSeason?.[threshold] || 0
+                : modelMode === 'form'
+                ? st.probsForm?.[threshold] || 0
+                : st.probs?.[threshold] || 0;
+
+            const projVal =
+              modelMode === 'season'
+                ? st.projSeason
+                : modelMode === 'form'
+                ? st.projForm
+                : st.proj;
+
+            const last10 = st.last10 || [];
+            const last5 = last10.slice(-5);
+            const hits5 = last5.filter((v) => v >= threshold).length;
+            const hits10 = last10.filter((v) => v >= threshold).length;
+            const isFav = favorites.includes(p.id);
+            const isToiDown = (p.toiDiffSec || 0) < 0;
+
+            return (
+              <div
+                key={p.id}
+                style={{
+                  background: '#0f172a',
+                  border: '1px solid #1e293b',
+                  borderRadius: 16,
+                  padding: 14,
+                  marginBottom: 12,
+                }}
+              >
+                {/* Ligne haute : Maillot + Infos + Étoile + Cercle Proba */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
+                  <JerseyBadge number={p.number} team={p.team} prob={prob} />
+
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div
+                      style={{
+                        fontWeight: 800,
+                        fontSize: 15.5,
+                        color: '#f8fafc',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 4,
+                      }}
+                    >
+                      <span>{p.name}</span>
+                      <span style={{ color: '#64748b', fontSize: 14 }}>›</span>
+                    </div>
+
+                    <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 2 }}>
+                      {p.position} • #{p.number} • proj. {projVal} {statLabels[statType]} •{' '}
+                      {p.toiFormatted} de jeu
+                    </div>
+
+                    {/* Badges : PP1 / PP2 + Flamme série + Variation temps de jeu */}
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        gap: 6,
+                        marginTop: 7,
+                      }}
+                    >
+                      {p.ppUnit && (
+                        <span
+                          style={{
+                            padding: '2px 8px',
+                            borderRadius: 999,
+                            fontSize: 11,
+                            fontWeight: 800,
+                            background: 'rgba(234,179,8,0.14)',
+                            border: '1px solid rgba(234,179,8,0.4)',
+                            color: '#facc15',
+                          }}
+                        >
+                          ⚡ {p.ppUnit}
+                        </span>
+                      )}
+
+                      {(st.streak || 0) >= 2 && (
+                        <span
+                          style={{
+                            padding: '2px 8px',
+                            borderRadius: 999,
+                            fontSize: 11,
+                            fontWeight: 700,
+                            background: 'rgba(249,115,22,0.14)',
+                            border: '1px solid rgba(249,115,22,0.35)',
+                            color: '#fb923c',
+                          }}
+                        >
+                          🔥 {st.streak} de suite
+                        </span>
+                      )}
+
+                      {p.toiDiff && (
+                        <span
+                          style={{
+                            padding: '2px 8px',
+                            borderRadius: 999,
+                            fontSize: 11,
+                            fontWeight: 700,
+                            background: isToiDown
+                              ? 'rgba(245,158,11,0.12)'
+                              : 'rgba(34,197,94,0.12)',
+                            border: isToiDown
+                              ? '1px solid rgba(245,158,11,0.35)'
+                              : '1px solid rgba(34,197,94,0.35)',
+                            color: isToiDown ? '#fbbf24' : '#4ade80',
+                          }}
+                        >
+                          {isToiDown ? '↓' : '↑'} temps de jeu {p.toiDiff}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Étoile favori */}
+                  <button
+                    onClick={() => toggleFavorite(p.id)}
+                    style={{
+                      background: 'transparent',
+                      border: 'none',
+                      fontSize: 20,
+                      color: isFav ? '#facc15' : '#64748b',
+                      cursor: 'pointer',
+                      padding: 4,
+                    }}
+                    title="Ajouter aux favoris"
+                  >
+                    {isFav ? '★' : '☆'}
+                  </button>
+
+                  {/* Jauge circulaire */}
+                  <ProbCircle prob={prob} />
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <strong style={{ color: '#f8fafc' }}>{model.seasonHitPct} %</strong> <span style={{ color: '#94a3b8' }}>saison</span>
-                  <div style={{ width: 42, height: 5, background: '#1e293b', borderRadius: 4, overflow: 'hidden' }}>
-                    <div style={{ width: `${model.seasonHitPct}%`, height: '100%', background: '#38bdf8' }} />
+
+                {/* Les 10 carrés de forme (10 derniers matchs) */}
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(10, 1fr)',
+                    gap: 4,
+                    marginTop: 12,
+                  }}
+                >
+                  {last10.map((val, idx) => {
+                    const hit = val >= threshold;
+                    return (
+                      <div
+                        key={idx}
+                        style={{
+                          height: 26,
+                          borderRadius: 6,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontSize: 12,
+                          fontWeight: 800,
+                          background: hit
+                            ? 'rgba(34,197,94,0.2)'
+                            : 'rgba(239,68,68,0.18)',
+                          border: hit
+                            ? '1px solid rgba(34,197,94,0.45)'
+                            : '1px solid rgba(239,68,68,0.4)',
+                          color: hit ? '#4ade80' : '#f87171',
+                        }}
+                      >
+                        {val}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Ligne basse : X/5 5 der. | X/10 10 der. | XX % saison */}
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    marginTop: 10,
+                    fontSize: 12,
+                  }}
+                >
+                  <div>
+                    <strong style={{ color: '#f8fafc' }}>
+                      {hits5}/{last5.length || 5}
+                    </strong>{' '}
+                    <span style={{ color: '#94a3b8' }}>5 der.</span>
+                  </div>
+
+                  <div>
+                    <strong style={{ color: '#f8fafc' }}>
+                      {hits10}/{last10.length || 10}
+                    </strong>{' '}
+                    <span style={{ color: '#94a3b8' }}>10 der.</span>
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <strong style={{ color: '#f8fafc' }}>{st.seasonHitPct || 0} %</strong>
+                    <span style={{ color: '#94a3b8' }}>saison</span>
+                    <div
+                      style={{
+                        width: 44,
+                        height: 5,
+                        borderRadius: 999,
+                        background: '#1e293b',
+                        overflow: 'hidden',
+                      }}
+                    >
+                      <div
+                        style={{
+                          width: `${Math.min(100, st.seasonHitPct || 0)}%`,
+                          height: '100%',
+                          background: '#38bdf8',
+                        }}
+                      />
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
-          );
-        })}
+            );
+          })}
       </div>
     </div>
   );
