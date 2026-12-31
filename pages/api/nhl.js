@@ -980,7 +980,6 @@ export default function Home() {
           </div>
         )}
 
-        {/* Grande carte visuelle du match (balayable gauche <-> droite avec le doigt) */}
         {mainTab === 'matchs' && !searchQuery && activeGame && (
           <div
             onTouchStart={handleCardTouchStart}
@@ -1292,7 +1291,7 @@ export default function Home() {
                   color: '#fbbf24',
                 }}
               >
-                Compo probable • vérifiée à {data?.checkedAt || '04:06'}
+                Compo probable • vérifiée à {data?.checkedAt || '04:13'}
               </div>
 
               <div
