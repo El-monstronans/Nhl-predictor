@@ -80,6 +80,249 @@ function ProbCircle({ prob }) {
   );
 }
 
+function PlayerDetailModal({ player, statType, threshold, modelMode, isFav, onToggleFav, onClose }) {
+  if (!player) return null;
+
+  const st = player.stats?.[statType] || {};
+  const metaMap = {
+    points: { plural: 'points', singular: 'point' },
+    goals: { plural: 'buts', singular: 'but' },
+    assists: { plural: 'passes', singular: 'passe' },
+    shots: { plural: 'tirs cadrés', singular: 'tir cadré' },
+  };
+  const meta = metaMap[statType] || metaMap.points;
+
+  const projVal = modelMode === 'season' ? st.projSeason : modelMode === 'form' ? st.projForm : st.proj;
+  const probsObj = modelMode === 'season' ? st.probsSeason : modelMode === 'form' ? st.probsForm : st.probs;
+
+  const values = (st.seasonLogs && st.seasonLogs.length > 0 ? st.seasonLogs : st.last10 || []).map(Number);
+  const last5Vals = values.slice(-5);
+
+  const rolling5 = values.map((_, idx) => {
+    const slice = values.slice(Math.max(0, idx - 4), idx + 1);
+    return slice.reduce((a, b) => a + b, 0) / slice.length;
+  });
+
+  const width = 340;
+  const height = 135;
+  const padL = 18, padR = 10, padT = 12, padB = 18;
+  const chartW = width - padL - padR;
+  const chartH = height - padT - padB;
+  const maxVal = Math.max(4, threshold, ...values);
+
+  const getY = (v) => padT + chartH - (v / maxVal) * chartH;
+  const barStep = values.length > 0 ? chartW / values.length : chartW;
+  const barW = Math.max(2, Math.min(8, barStep * 0.62));
+
+  const linePoints = rolling5
+    .map((v, i) => `${(padL + i * barStep + barStep / 2).toFixed(1)},${getY(v).toFixed(1)}`)
+    .join(' ');
+
+  const getProbBadgeStyle = (p) => {
+    if (p >= 60) return { background: '#164e33', color: '#4ade80' };
+    if (p >= 25) return { background: '#423615', color: '#facc15' };
+    return { background: '#451a1a', color: '#f87171' };
+  };
+
+  const actualVal = player.gameActual ? (player.gameActual[statType] ?? 0) : null;
+
+  return (
+    <div
+      onClick={onClose}
+      style={{
+        position: 'fixed', inset: 0, zIndex: 1000,
+        backgroundColor: 'rgba(4, 8, 16, 0.78)',
+        backdropFilter: 'blur(4px)',
+        display: 'flex', alignItems: 'flex-end', justifyContent: 'center',
+      }}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          width: '100%', maxWidth: '540px', maxHeight: '90vh',
+          overflowY: 'auto', backgroundColor: '#0e1624',
+          borderTopLeftRadius: '22px', borderTopRightRadius: '22px',
+          borderTop: '1px solid #1e293b', padding: '18px 16px 32px',
+          color: '#f8fafc', boxShadow: '0 -10px 30px rgba(0,0,0,0.6)',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '18px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <JerseyBadge number={player.number} team={player.team} prob={probsObj?.[threshold] || 70} />
+            <div>
+              <h2 style={{ margin: 0, fontSize: '20px', fontWeight: 800, letterSpacing: '-0.3px' }}>{player.name}</h2>
+              <div style={{ fontSize: '12.5px', color: '#94a3b8', marginTop: '2px' }}>
+                {player.position} · {player.teamName || player.team}
+              </div>
+              {player.gameActual && (
+                <div style={{ fontSize: '12.5px', color: '#cbd5e1', marginTop: '2px' }}>
+                  · ce match : {actualVal} {actualVal > 1 ? meta.plural : meta.singular} vs {player.opponent}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <button
+              onClick={() => onToggleFav(player.id)}
+              style={{ background: 'none', border: 'none', color: isFav ? '#facc15' : '#94a3b8', fontSize: '22px', cursor: 'pointer', padding: '4px' }}
+              aria-label="Favori"
+            >
+              {isFav ? '★' : '☆'}
+            </button>
+            <button
+              onClick={onClose}
+              style={{
+                width: '34px', height: '34px', borderRadius: '50%',
+                backgroundColor: '#182234', border: '1px solid #283548',
+                color: '#94a3b8', fontSize: '16px', cursor: 'pointer',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+              }}
+              aria-label="Fermer"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '18px' }}>
+          {[
+            { label: 'Projection (avant match)', val: Number(projVal || 0).toFixed(2) },
+            { label: 'Moyenne saison', val: Number(st.seasonAvg || 0).toFixed(2) },
+            { label: 'Moyenne 10 der.', val: Number(st.avg10 || 0).toFixed(2) },
+            { label: 'Matchs joués', val: player.gamesPlayed || values.length || '-' },
+            { label: 'Temps de jeu saison', val: player.toiSeason || player.toiFormatted || '-' },
+            { label: 'Temps de jeu 5 der.', val: player.toi5 || player.toiFormatted || '-' },
+            { label: 'Temps de jeu prévu', val: player.toiFormatted || '-' },
+            { label: 'Power play / match', val: player.avgPpFormatted || '-' },
+            { label: 'PP derniers matchs', val: player.recentPpFormatted || player.avgPpFormatted || '-' },
+          ].map((item, idx) => (
+            <div
+              key={idx}
+              style={{
+                backgroundColor: '#131c2b',
+                border: '1px solid #1e293b',
+                borderRadius: '12px',
+                padding: '12px 14px',
+              }}
+            >
+              <div style={{ fontSize: '12px', color: '#94a3b8', marginBottom: '4px' }}>{item.label}</div>
+              <div style={{ fontSize: '21px', fontWeight: 800, color: '#f8fafc' }}>{item.val}</div>
+            </div>
+          ))}
+        </div>
+
+        {values.length > 0 && (
+          <div style={{ marginBottom: '16px' }}>
+            <svg viewBox={`0 0 ${width} ${height}`} style={{ width: '100%', height: 'auto', overflow: 'visible' }}>
+              {[0, 1, 2, 3, 4].map((tick) => (
+                <text key={tick} x={4} y={getY(tick) + 3} fill="#64748b" fontSize="8">{tick}</text>
+              ))}
+
+              {values.map((v, i) => {
+                const hit = v >= threshold;
+                const x = padL + i * barStep + (barStep - barW) / 2;
+                const y = getY(v);
+                const h = Math.max(2, padT + chartH - y);
+                return (
+                  <rect key={i} x={x} y={y} width={barW} height={h} rx={1.5} fill={hit ? '#22c55e' : '#334155'} />
+                );
+              })}
+
+              <line x1={padL} y1={getY(threshold)} x2={width - padR} y2={getY(threshold)} stroke="#4ade80" strokeWidth="1" strokeDasharray="3,3" />
+              <text x={width - padR - 2} y={getY(threshold) - 4} fill="#4ade80" fontSize="8" textAnchor="end">ligne {threshold}+</text>
+
+              <polyline fill="none" stroke="#a855f7" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" points={linePoints} />
+
+              <text x={padL} y={height - 3} fill="#64748b" fontSize="8">début de saison</text>
+              <text x={width - padR} y={height - 3} fill="#64748b" fontSize="8" textAnchor="end">dernier match</text>
+            </svg>
+
+            <p style={{ fontSize: '12px', color: '#94a3b8', lineHeight: '1.4', margin: '6px 0 0' }}>
+              Barres : {meta.plural} par match (vert = ligne {threshold}+ atteinte) · courbe violette : moyenne sur 5 matchs
+            </p>
+          </div>
+        )}
+
+        {player.gameActual && (
+          <div style={{
+            backgroundColor: '#131c2b',
+            border: '1px solid #1e293b',
+            borderRadius: '12px',
+            padding: '12px 14px',
+            textAlign: 'center',
+            fontSize: '13px',
+            color: '#94a3b8',
+            lineHeight: '1.45',
+            marginBottom: '18px',
+          }}>
+            Projection calculée avec les données actuelles du joueur, qui incluent déjà ce match.
+          </div>
+        )}
+
+        <div>
+          <div style={{
+            display: 'grid',
+            gridTemplateColumns: '0.8fr 1.1fr 1fr 1fr 1fr',
+            fontSize: '11px',
+            fontWeight: 700,
+            color: '#64748b',
+            padding: '0 6px 8px',
+            borderBottom: '1px solid #1e293b',
+            textAlign: 'center',
+          }}>
+            <span style={{ textAlign: 'left' }}>LIGNE</span>
+            <span>PROBA</span>
+            <span>JUSTE</span>
+            <span>5 DER.</span>
+            <span style={{ textAlign: 'right' }}>SAISON</span>
+          </div>
+
+          {[1, 2, 3, 4].map((l) => {
+            const prob = Math.round(probsObj?.[l] ?? 0);
+            const fairOdds = prob > 0 ? (100 / prob).toFixed(2) : '—';
+            const hits5 = last5Vals.filter((v) => v >= l).length;
+            const seasonHitPct = values.length > 0
+              ? Math.round((values.filter((v) => v >= l).length / values.length) * 100)
+              : 0;
+
+            return (
+              <div
+                key={l}
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: '0.8fr 1.1fr 1fr 1fr 1fr',
+                  alignItems: 'center',
+                  padding: '11px 6px',
+                  borderBottom: l < 4 ? '1px solid #162032' : 'none',
+                  fontSize: '14px',
+                  textAlign: 'center',
+                }}
+              >
+                <span style={{ textAlign: 'left', fontWeight: 700, color: '#e2e8f0' }}>{l}+</span>
+                <div style={{ display: 'flex', justifyContent: 'center' }}>
+                  <span style={{
+                    ...getProbBadgeStyle(prob),
+                    padding: '3px 10px',
+                    borderRadius: '8px',
+                    fontWeight: 800,
+                    fontSize: '13px',
+                    minWidth: '52px',
+                  }}>
+                    {prob} %
+                  </span>
+                </div>
+                <span style={{ color: '#cbd5e1', fontWeight: 600 }}>{fairOdds}</span>
+                <span style={{ color: '#cbd5e1', fontWeight: 600 }}>{hits5}/{last5Vals.length || 5}</span>
+                <span style={{ textAlign: 'right', color: '#cbd5e1', fontWeight: 600 }}>{seasonHitPct} %</span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
 export default function Home() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -98,6 +341,7 @@ export default function Home() {
   const [modelMode, setModelMode] = useState('combined');
   const [sortBy, setSortBy] = useState('prob');
   const [favorites, setFavorites] = useState([]);
+  const [selectedPlayer, setSelectedPlayer] = useState(null);
 
   const miniCarouselRef = useRef(null);
   const touchStartX = useRef(null);
@@ -293,7 +537,6 @@ export default function Home() {
     });
     return list;
   }, [data, searchQuery, mainTab, activeGame, teamFilter, favorites, posFilter, statType, modelMode, threshold, sortBy]);
-
   const activeHighlights = useMemo(() => {
     if (!activeGame || !data?.players) return null;
     const gamePlayers = data.players.filter((p) => p.gameId === activeGame.id);
@@ -654,7 +897,11 @@ export default function Home() {
           const isToiDown = (p.toiDiffSec || 0) < 0;
 
           return (
-            <div key={p.id} style={{ background: '#0f172a', border: '1px solid #1e293b', borderRadius: 16, padding: 14, marginBottom: 12 }}>
+            <div
+              key={p.id}
+              onClick={() => setSelectedPlayer(p)}
+              style={{ background: '#0f172a', border: '1px solid #1e293b', borderRadius: 16, padding: 14, marginBottom: 12, cursor: 'pointer' }}
+            >
               <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
                 <JerseyBadge number={p.number} team={p.team} prob={prob} />
                 <div style={{ flex: 1, minWidth: 0 }}>
@@ -668,7 +915,15 @@ export default function Home() {
                     {p.toiDiff && <span style={{ padding: '2px 8px', borderRadius: 999, fontSize: 11, fontWeight: 700, background: isToiDown ? 'rgba(245,158,11,0.12)' : 'rgba(34,197,94,0.12)', border: isToiDown ? '1px solid rgba(245,158,11,0.35)' : '1px solid rgba(34,197,94,0.35)', color: isToiDown ? '#fbbf24' : '#4ade80' }}>{isToiDown ? '↓' : '↑'} temps de jeu {p.toiDiff}</span>}
                   </div>
                 </div>
-                <button onClick={() => toggleFavorite(p.id)} style={{ background: 'transparent', border: 'none', fontSize: 20, color: isFav ? '#facc15' : '#64748b', cursor: 'pointer', padding: 4 }}>{isFav ? '★' : '☆'}</button>
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    toggleFavorite(p.id);
+                  }}
+                  style={{ background: 'transparent', border: 'none', fontSize: 20, color: isFav ? '#facc15' : '#64748b', cursor: 'pointer', padding: 4 }}
+                >
+                  {isFav ? '★' : '☆'}
+                </button>
                 <ProbCircle prob={prob} />
               </div>
 
@@ -698,6 +953,16 @@ export default function Home() {
           );
         })}
       </div>
+
+      <PlayerDetailModal
+        player={selectedPlayer}
+        statType={statType}
+        threshold={threshold}
+        modelMode={modelMode}
+        isFav={selectedPlayer ? favorites.includes(selectedPlayer.id) : false}
+        onToggleFav={toggleFavorite}
+        onClose={() => setSelectedPlayer(null)}
+      />
     </div>
   );
 }
