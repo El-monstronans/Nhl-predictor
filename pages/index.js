@@ -451,19 +451,19 @@ export default function Home() {
     return displayedGames.find((g) => g.id === selectedGameId) || displayedGames[0];
   }, [displayedGames, selectedGameId]);
 
-  const activeGameIndex = useMemo(() => {
-    if (!data?.games?.length || !activeGame) return 0;
-    const idx = data.games.findIndex((g) => g.id === activeGame.id);
+    const activeGameIndex = useMemo(() => {
+    if (!displayedGames.length || !activeGame) return 0;
+    const idx = displayedGames.findIndex((g) => g.id === activeGame.id);
     return idx >= 0 ? idx : 0;
-  }, [data?.games, activeGame]);
+  }, [displayedGames, activeGame]);
 
   useEffect(() => {
-    if (!miniCarouselRef.current || !data?.games?.length || !activeGame) return;
-    const idx = data.games.findIndex((g) => g.id === activeGame.id);
+    if (!miniCarouselRef.current || !displayedGames.length || !activeGame) return;
+    const idx = displayedGames.findIndex((g) => g.id === activeGame.id);
     if (idx >= 0 && miniCarouselRef.current.children[idx]) {
       miniCarouselRef.current.children[idx].scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
     }
-  }, [activeGame?.id, data?.games]);
+  }, [activeGame?.id, displayedGames]);
 
   const handleSelectGame = (gameId) => {
     if (gameId === selectedGameId) return;
@@ -473,11 +473,12 @@ export default function Home() {
   };
 
   const selectGameByOffset = (dir) => {
-    if (!data?.games?.length || !activeGame) return;
-    const idx = data.games.findIndex((g) => g.id === activeGame.id);
-    const nextIdx = (idx + dir + data.games.length) % data.games.length;
-    handleSelectGame(data.games[nextIdx].id);
+    if (!displayedGames.length || !activeGame) return;
+    const idx = displayedGames.findIndex((g) => g.id === activeGame.id);
+    const nextIdx = (idx + dir + displayedGames.length) % displayedGames.length;
+    handleSelectGame(displayedGames[nextIdx].id);
   };
+
 
   const handleTouchStart = (e) => {
     if (!e.touches || !e.touches[0]) return;
