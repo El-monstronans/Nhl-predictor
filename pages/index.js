@@ -1306,6 +1306,10 @@ export default function Home() {
               const hits10 = last10.filter((v) => v >= threshold).length;
               const isFav = favorites.includes(p.id);
               const isToiDown = (p.toiDiffSec || 0) < 0;
+const isHot = p.ppUnit === 'PP1' && ((st.streak || 0) >= 2 || hits5 >= 4);
+const oppGame = data?.games?.find((g) => g.home.abbrev === p.team || g.away.abbrev === p.team);
+const isOppB2B = oppGame ? (oppGame.home.abbrev === p.team ? oppGame.away?.isB2B : oppGame.home?.isB2B) : Boolean(p.oppB2B);
+const isValue = prob >= 60 && (p.ppUnit === 'PP1' || (st.streak || 0) >= 2 || isOppB2B);
 
               return (
                 <div
@@ -1321,6 +1325,10 @@ export default function Home() {
                       </div>
                       <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 2 }}>{p.position} • #{p.number} • proj. {projVal} {statLabels[statType]} • {p.toiFormatted} de jeu</div>
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 7 }}>
+{isValue && <span style={{ padding: '2px 8px', borderRadius: 999, fontSize: 11, fontWeight: 800, background: 'rgba(56,189,248,0.16)', border: '1px solid rgba(56,189,248,0.45)', color: '#38bdf8' }}>💎 VALUE</span>}
+{isHot && <span style={{ padding: '2px 8px', borderRadius: 999, fontSize: 11, fontWeight: 800, background: 'rgba(244,63,94,0.16)', border: '1px solid rgba(244,63,94,0.45)', color: '#fb7185' }}>🌋 EN FEU</span>}
+{isOppB2B && <span style={{ padding: '2px 8px', borderRadius: 999, fontSize: 11, fontWeight: 700, background: 'rgba(168,85,247,0.16)', border: '1px solid rgba(168,85,247,0.4)', color: '#c084fc' }}>😴 Adv. B2B</span>}
+
                         {p.ppUnit && <span style={{ padding: '2px 8px', borderRadius: 999, fontSize: 11, fontWeight: 800, background: 'rgba(234,179,8,0.14)', border: '1px solid rgba(234,179,8,0.4)', color: '#facc15' }}>⚡ {p.ppUnit}</span>}
                         {(st.streak || 0) >= 2 && <span style={{ padding: '2px 8px', borderRadius: 999, fontSize: 11, fontWeight: 700, background: 'rgba(249,115,22,0.14)', border: '1px solid rgba(249,115,22,0.35)', color: '#fb923c' }}>🔥 {st.streak} de suite</span>}
                         {p.toiDiff && <span style={{ padding: '2px 8px', borderRadius: 999, fontSize: 11, fontWeight: 700, background: isToiDown ? 'rgba(245,158,11,0.12)' : 'rgba(34,197,94,0.12)', border: isToiDown ? '1px solid rgba(245,158,11,0.35)' : '1px solid rgba(34,197,94,0.35)', color: isToiDown ? '#fbbf24' : '#4ade80' }}>{isToiDown ? '↓' : '↑'} temps de jeu {p.toiDiff}</span>}
