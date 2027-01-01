@@ -650,6 +650,9 @@ export default function Home() {
       <Head>
         <title>Décisifs NHL — Matchs, Probabilités &amp; Power Play</title>
         <meta name="viewport" content="width=device-width, initial-scale=1" />
+            <link rel="manifest" href="/manifest.json" />
+          <meta name="theme-color" content="#080e1a" />
+
       </Head>
 
       <div style={{ maxWidth: 540, margin: '0 auto', padding: '12px 14px' }}>
