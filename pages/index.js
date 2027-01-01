@@ -1295,6 +1295,7 @@ export default function Home() {
                 {errorMsg}
               </div>
             )}
+<div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10, padding: '8px 10px', background: '#0f172a', border: '1px solid #1e293b', borderRadius: 12, fontSize: 11, color: '#94a3b8' }}><span style={{ color: '#38bdf8', fontWeight: 800 }}>💎 VALUE</span><span>proba ≥60% + avantage</span><span>•</span><span style={{ color: '#fb7185', fontWeight: 800 }}>🌋 EN FEU</span><span>PP1 + série/forme</span><span>•</span><span style={{ color: '#c084fc', fontWeight: 700 }}>😴 Adv. B2B</span><span>adversaire 2e match/2j</span></div>
 
             {!loading && !refreshingGame && filteredPlayers.map((p) => {
               const st = p.stats?.[statType] || {};
