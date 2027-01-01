@@ -353,8 +353,7 @@ export default function Home() {
   const touchCurrentX = useRef(null);
   const [swipeDelta, setSwipeDelta] = useState(0);
 
-    const [selectedPlayer, setSelectedPlayer] = useState(null);
-
+    
     const [reliableOnly, setReliableOnly] = useState(false);
   const [showPreMatchSheet, setShowPreMatchSheet] = useState(true);
 
