@@ -1,6 +1,7 @@
 export default async function handler(req, res) {
   try {
-                const standingsRes = await fetch(['https:/', 'nhle.com', 'v1', 'standings', 'now'].join('/'));
+                    const host = ['api', 'web'].join('-') + '.nhle.com';
+    const standingsRes = await fetch(['https:/', host, 'v1', 'standings', 'now'].join('/'));
 
 
 
@@ -28,7 +29,8 @@ export default async function handler(req, res) {
     let total = 0;
     const recentPicks = [];
 
-      const schedRes = await fetch(['https:/', 'nhle.com', 'v1', 'schedule', dateStr].join('/'));
+            const schedRes = await fetch(['https:/', host, 'v1', 'schedule', dateStr].join('/'));
+
 
                 const schedRes = await fetch(['https:/', 'nhle.com', 'v1', 'schedule', dateStr].join('/'));
 
