@@ -29,15 +29,14 @@ export default async function handler(req, res) {
     let total = 0;
     const recentPicks = [];
 
-            const schedRes = await fetch(['https:/', host, 'v1', 'schedule', dateStr].join('/'));
+               
+
+  for (const dateStr of dates) {
+     const schedRes = await fetch(['https:/', host, 'v1', 'schedule', dateStr].join('/'));
+     const schedData = await schedRes.json();
 
 
-                const schedRes = await fetch(['https:/', 'nhle.com', 'v1', 'schedule', dateStr].join('/'));
-
-
-            const schedRes = await fetch('https://nhle.com' + dateStr);
-
-      const schedData = await schedRes.json();
+            
       const dayBlock = (schedData.gameWeek || []).find((w) => w.date === dateStr);
       const games = dayBlock?.games || [];
 
