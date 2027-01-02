@@ -681,7 +681,9 @@ export default async function handler(req, res) {
             isHome: m.isHome,
             gameId: m.gameId,
             gamesPlayed: season.gamesPlayed || allLogs.length || 0,
-            gameActual,
+            gameActual,       
+            lastGameDate: allLogs?.[0]?.gameDate || null,
+            
             avgPpSec: estPpSec,
             avgPpFormatted: secondsToToi(estPpSec),
             recentPpFormatted: secondsToToi(estRecentPpSec),
