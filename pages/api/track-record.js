@@ -1,6 +1,7 @@
 export default async function handler(req, res) {
   try {
-    const standingsRes = await fetch('https://' + 'nhle.com');
+        const standingsRes = await fetch('https://' + 'api-web.' + 'nhle.com' + 'standings/now');
+
 
     const standingsData = await standingsRes.json();
     const teamStats = {};
@@ -27,7 +28,8 @@ export default async function handler(req, res) {
     const recentPicks = [];
 
 
-    for (const dateStr of dates) {
+          const schedRes = await fetch('https://' + 'api-web.' + 'nhle.com' + 'schedule/' + dateStr);
+
             const schedRes = await fetch('https://nhle.com' + dateStr);
 
       const schedData = await schedRes.json();
