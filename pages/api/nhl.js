@@ -737,6 +737,77 @@ export default async function handler(req, res) {
         else pl.ppUnit = null;
       });
     }
+    const targetRefMs = new Date(`${dayObj?.date || targetDate}T12:00:00Z`).getTime();
+    const missingByTeam = {};
+    const activePlayers = [];
+
+    for (const pl of validPlayers) {
+      const seasonPpg = pl.gamesPlayed > 0 ? (pl.stats?.points?.seasonAvg || 0) : 0;
+      const lastDateStr = pl.last5?.[0]?.date || pl.lastGameDate || null;
+      let daysSinceLast = 0;
+      if (lastDateStr) {
+        const lastMs = new Date(`${lastDateStr}T12:00:00Z`).getTime();
+        if (!Number.isNaN(lastMs)) {
+          daysSinceLast = Math.round((targetRefMs - lastMs) / 86400000);
+        }
+      }
+      const isStar = seasonPpg >= 0.72 && pl.gamesPlayed >= 10;
+      const isOut = !pl.gameActual && daysSinceLast >= 5;
+
+      if (isStar && isOut) {
+        if (!missingByTeam[pl.team]) missingByTeam[pl.team] = [];
+        missingByTeam[pl.team].push({
+          name: pl.name,
+          ppg: Number(seasonPpg.toFixed(2)),
+        });
+      } else {
+        activePlayers.push(pl);
+      }
+    }
+
+    for (const g of games) {
+      const hMiss = missingByTeam[g.home.abbrev] || [];
+      const aMiss = missingByTeam[g.away.abbrev] || [];
+      if (!g.analysis?.markets) continue;
+
+      g.analysis.homeMissing = hMiss;
+      g.analysis.awayMissing = aMiss;
+
+      if (hMiss.length > 0 || aMiss.length > 0) {
+        const penaltyHome = Math.min(18, hMiss.length * 6);
+        const penaltyAway = Math.min(18, aMiss.length * 6);
+        const netShift = penaltyAway - penaltyHome;
+
+        let pH = Math.min(88, Math.max(12, g.analysis.markets.probHomeML + netShift));
+        let pA = 100 - pH;
+
+        g.analysis.markets.probHomeML = pH;
+        g.analysis.markets.probAwayML = pA;
+        g.analysis.markets.homeML = Number((100 / pH).toFixed(2));
+        g.analysis.markets.awayML = Number((100 / pA).toFixed(2));
+
+        const newFavSide = pH >= pA ? 'HOME' : 'AWAY';
+        g.analysis.favSide = newFavSide;
+        g.analysis.favTeam = newFavSide === 'HOME' ? g.home.abbrev : g.away.abbrev;
+        g.analysis.favProb = Math.max(pH, pA);
+
+        if (hMiss.length > 0) {
+          g.analysis.warnings.unshift(
+            `🚨 Absents majeurs ${g.home.abbrev} : ${hMiss.map((m) => m.name).join(', ')} (-${penaltyHome}%)`
+          );
+        }
+        if (aMiss.length > 0) {
+          g.analysis.warnings.unshift(
+            `🚨 Absents majeurs ${g.away.abbrev} : ${aMiss.map((m) => m.name).join(', ')} (-${penaltyAway}%)`
+          );
+        }
+
+        const favMiss = newFavSide === 'HOME' ? hMiss : aMiss;
+        if (favMiss.length > 0 || g.analysis.favProb < 60) {
+          g.analysis.isReliable = false;
+        }
+      }
+    }
 
     res.setHeader('Cache-Control', 'no-store, max-age=0');
     res.status(200).json({
@@ -748,7 +819,8 @@ export default async function handler(req, res) {
       }),
       gameWeek,
       games,
-      players: validPlayers,
+            players: activePlayers,
+
       leaders,
     });
   } catch (error) {
