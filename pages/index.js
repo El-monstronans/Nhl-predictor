@@ -356,6 +356,16 @@ export default function Home() {
     
     const [reliableOnly, setReliableOnly] = useState(false);
   const [showPreMatchSheet, setShowPreMatchSheet] = useState(true);
+  
+  const [trackRecord, setTrackRecord] = useState(null);
+  const [showTrackDetails, setShowTrackDetails] = useState(false);
+
+  useEffect(() => {
+    fetch('/api/track-record')
+      .then((r) => r.json())
+      .then((d) => { if (d && d.total > 0) setTrackRecord(d); })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     try {
