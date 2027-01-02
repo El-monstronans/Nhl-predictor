@@ -894,6 +894,49 @@ export default function Home() {
                   </button>
                   <span style={{ fontSize: 11, color: '#64748b' }}>Triées par fiabilité (4 critères)</span>
                 </div>
+          {trackRecord && (
+            <div style={{ marginTop: 8 }}>
+              <button
+                onClick={() => setShowTrackDetails(!showTrackDetails)}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  width: '100%',
+                  padding: '8px 12px',
+                  borderRadius: 10,
+                  border: '1px solid rgba(56, 189, 248, 0.3)',
+                  background: 'rgba(15, 23, 42, 0.9)',
+                  color: '#f8fafc',
+                  fontSize: 12,
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                <span>📊 Bilan réel (5 derniers jours) : <strong style={{ color: '#4ade80' }}>{trackRecord.won}/{trackRecord.total} ({trackRecord.rate}%)</strong></span>
+                <span style={{ color: '#38bdf8' }}>{showTrackDetails ? '▲' : '▼ Détails'}</span>
+              </button>
+              {showTrackDetails && trackRecord.recentPicks?.length > 0 && (
+                <div style={{ marginTop: 6, padding: '8px 10px', borderRadius: 10, background: '#0f172a', border: '1px solid #1e293b', display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                  {trackRecord.recentPicks.map((p, idx) => (
+                    <span
+                      key={idx}
+                      style={{
+                        fontSize: 11,
+                        padding: '4px 8px',
+                        borderRadius: 8,
+                        background: p.win ? 'rgba(34, 197, 94, 0.15)' : 'rgba(239, 68, 68, 0.15)',
+                        color: p.win ? '#4ade80' : '#f87171',
+                        border: `1px solid ${p.win ? 'rgba(34, 197, 94, 0.3)' : 'rgba(239, 68, 68, 0.3)'}`,
+                      }}
+                    >
+                      {p.win ? '✅' : '❌'} {p.date} · {p.match} (Pick {p.pick} · {p.score})
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
                 {displayedGames.length === 0 ? (
                   <div style={{ background: '#0f172a', border: '1px solid #1e293b', borderRadius: 14, padding: 14, textAlign: 'center', fontSize: 12.5, color: '#94a3b8' }}>
