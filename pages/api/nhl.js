@@ -617,7 +617,8 @@ export default async function handler(req, res) {
             );
             const lambdaCombined = Math.max(
               0.05,
-              (0.6 * seasonAvg + 0.4 * last5Avg) * oppFactor * homeFactor
+                    (0.35 * seasonAvg + 0.65 * last10Avg) * oppFactor * homeFactor
+
             );
             const lambdaForm = Math.max(
               0.05,
