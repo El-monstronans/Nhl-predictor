@@ -25,10 +25,11 @@ export default async function handler(req, res) {
     let won = 0;
     let total = 0;
     const recentPicks = [];
-const schedRes = await fetch('https://' + 'nhle.com' + dateStr);
+
 
     for (const dateStr of dates) {
-      const schedRes = await fetch(`https://nhle.com{dateStr}`);
+            const schedRes = await fetch('https://nhle.com' + dateStr);
+
       const schedData = await schedRes.json();
       const dayBlock = (schedData.gameWeek || []).find((w) => w.date === dateStr);
       const games = dayBlock?.games || [];
